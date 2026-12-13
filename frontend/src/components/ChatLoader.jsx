@@ -1,13 +1,16 @@
-import { LoaderIcon } from "lucide-react";
+import { Link } from "react-router";
 
-
-function ChatLoader() {
-    return (
-        <div className="h-screen flex flex-col items-center justify-center p-4">
-          <LoaderIcon className="animate-spin size-10 text-primary"/>
-          <p className="mt-4 text-center text-lg font-mono">Connecting to chat...</p>
-        </div>
-    );
+export default function ChatLoader() {
+  return (
+    <div
+      role="status"
+      className="flex h-full flex-col items-center justify-center gap-3 text-sm"
+    >
+      <span className="loading loading-spinner text-primary" />
+      Connecting to chat…
+      <Link className="link min-[840px]:hidden" to="/chat">
+        Back to chats
+      </Link>
+    </div>
+  );
 }
-
-export default ChatLoader;

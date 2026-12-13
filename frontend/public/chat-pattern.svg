@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="352" height="288" fill="none" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="translate(42 40) rotate(-17)">
+    <circle r="19"/><ellipse rx="8" ry="19"/><path d="M-19 0h38M-16-11q16 5 32 0m-32 22q16-5 32 0"/>
+  </g>
+  <path d="m88 29 5 10 11-1-8 8 4 10-10-5-9 6 2-11-8-7 11-1z"/>
+  <g transform="translate(146 47) rotate(15)">
+    <rect x="-18" y="-13" width="36" height="26" rx="6"/><circle r="7"/><path d="M-10-13v-5H2v5m9 6h2"/>
+  </g>
+  <path d="m194 22 40-9-19 35-4-15-17-11Zm17 11 23-20m-23 20-6 9 8-3"/>
+  <g transform="translate(272 36) rotate(-12)">
+    <path d="M-18-3a18 15 0 1 1 10 14l-10 4 3-10Q-18 1-18-3Z"/><path d="M-8-3h.5M0-3h.5M8-3h.5" stroke-width="4"/>
+  </g>
+  <path d="m311 31 17 6-6 16q-6 11-12 1t10-3m8-14 2-7-16-6-6 18q-9 9-12 0t12-2"/>
+  <g transform="translate(94 109) rotate(14)">
+    <path d="M-22-15q12-3 22 3 10-6 22-3v29q-11-3-22 3-10-6-22-3zM0-12v29M-15-7l9 1m-9 6 9 1m12-7 10-2M6 1l10-2"/>
+  </g>
+  <g transform="translate(201 103) rotate(18)">
+    <circle r="19"/><path d="M-9 5q9 13 18 0M-7-6v2M7-6v2" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(293 103) rotate(-20)">
+    <path d="M-13-10h27v16q-13 17-27 0zM14-7q13-2 9 7-1 5-9 4m-32 13h38M-5-16q6-3 1-9m8 9q6-3 1-9"/>
+  </g>
+  <g transform="translate(41 164) rotate(27)">
+    <rect x="-8" y="-22" width="16" height="29" rx="8"/>
+    <path d="M-14-4v3a14 14 0 0 0 28 0v-3M0 13v8m-7 0H7M-7-12h5m-5 6h5"/>
+  </g>
+  <path d="M125 157q-13-15-21-2t24 30q28-24 16-34t-19 6Z"/>
+  <g transform="translate(247 164) rotate(-18)">
+    <rect x="-21" y="-14" width="42" height="28" rx="5"/>
+    <path d="M-19-12 0 3l19-15M-18 12l12-13m24 13L6-1"/>
+  </g>
+  <g transform="translate(324 178) rotate(28)">
+    <path d="M-7-17q6-6 14 0v32L0 26l-7-11zM-6-9H7M-6 14H7M0-9v23"/>
+  </g>
+  <g transform="translate(72 239) rotate(-18)">
+    <circle r="16"/><path d="M-16-5Q-41-1-23 4t47-3q15-6-8-6"/>
+  </g>
+  <g transform="translate(165 226) rotate(-16)">
+    <path d="M-22-3a21 16 0 1 1 11 15l-10 5 3-11q-4-4-4-9ZM-11-7h21m-21 9H4"/>
+  </g>
+  <g transform="translate(267 239) rotate(14)">
+    <path d="M-18 7v-8a18 18 0 0 1 36 0v8"/><rect x="-19" y="1" width="10" height="17" rx="4"/><rect x="9" y="1" width="10" height="17" rx="4"/>
+  </g>
+  <path d="M33 79q1 12 12 13-11 1-12 13-1-12-12-13 11-1 12-13ZM190 147q2 16 15 17-13 2-15 17-1-15-15-17 14-1 15-17ZM323 231q1 12 12 13-11 1-12 13-1-12-12-13 11-1 12-13Z"/>
+  <path d="m149 98 9 7-11 8 10 9m58 100 9 6-9 7 10 5M22 226l-5 9 9 5-6 9m214-173 7-9 10 6 6-8M108 248l9-6 7 9 9-6"/>
+  <circle cx="118" cy="17" r="3"/><circle cx="65" cy="72" r="4"/><circle cx="167" cy="76" r="3"/><circle cx="253" cy="112" r="4"/><circle cx="333" cy="88" r="4"/><circle cx="86" cy="175" r="4"/><circle cx="292" cy="180" r="4"/><circle cx="238" cy="267" r="4"/><circle cx="164" cy="272" r="3"/>
+  <path d="M12 125h11m-5-6v12m151-96h10m-5-5v10m-69 173h12m-6-6v12m102-49h9m-4-4v8m-24 79h12m-6-6v12M44 268h10m-5-5v10m249-64h11m-5-5v10"/>
+</svg>

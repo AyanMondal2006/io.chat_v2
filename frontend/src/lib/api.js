@@ -14,12 +14,10 @@ export const logout = async () => {
   return response.data;
 };
 
-
 export const getAuthUser = async () => {
   const response = await axiosInstance.get("/auth/me");
   return response.data;
 };
-
 
 export const completeOnboarding = async (userData) => {
   const response = await axiosInstance.post("/auth/onboarding", userData);
@@ -57,7 +55,9 @@ export async function getFriendRequests() {
 }
 
 export async function acceptFriendRequest(requestId) {
-  const response = await axiosInstance.put(`/users/friend-request/${requestId}/accept`);
+  const response = await axiosInstance.put(
+    `/users/friend-request/${requestId}/accept`,
+  );
   return response.data;
 }
 
@@ -66,18 +66,23 @@ export async function getStreamToken() {
   return response.data;
 }
 
-export async function translateMessage(text, target = "hi") {
-  const response = await axiosInstance.post("/chat/translate", {
-    text,
-    target,
-  });
+export async function translateMessage(text, target = "hi", signal) {
+  const response = await axiosInstance.post(
+    "/chat/translate",
+    {
+      text,
+      target,
+    },
+    { signal },
+  );
 
   return response.data;
 }
-export async function correctEnglishMessage(text) {
-  const response = await axiosInstance.post("/chat/correct", {
-    text,
-  });
-
+export async function correctEnglishMessage(text, mode = "manual", signal) {
+  const response = await axiosInstance.post(
+    "/chat/correct",
+    { text, mode },
+    { signal },
+  );
   return response.data;
 }

@@ -1,0 +1,11 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/auth/me'
+order: 2000
+settings:
+  disableCookies: true
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP status", () => pm.response.to.have.status(401));
+      pm.test("Response contract", () => { pm.expect(pm.response.json().message).to.be.a("string"); });

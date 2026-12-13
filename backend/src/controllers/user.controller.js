@@ -2,7 +2,7 @@ import User from "../models/User.js";
 import FriendRequest from "../models/FriendRequest.js";
 
 export async function getRecommendedUsers(req, res) {
-  try  {
+  try {
     const currentUserId = req.user.id;
     const currentUser = req.user;
 
@@ -10,9 +10,13 @@ export async function getRecommendedUsers(req, res) {
       $and: [
         { _id: { $ne: currentUserId } }, //exclude current user
         { _id: { $nin: currentUser.friends } }, // exclude current user's friends
-        { isOnboarded: true },
+        { isOnboarded: true, "preferences.discoverable": { $ne: false } },
+        { blocked: { $ne: currentUserId } },
+        { _id: { $nin: currentUser.blocked || [] } },
       ],
-    });
+    }).select(
+      "fullName username profilePic nativeLanguage learningLanguage location bio",
+    );
     res.status(200).json(recommendedUsers);
   } catch (error) {
     console.error("Error in getRecommendedUsers controller", error.message);
@@ -24,7 +28,14 @@ export async function getMyFriends(req, res) {
   try {
     const user = await User.findById(req.user.id)
       .select("friends")
-      .populate("friends", "fullName profilePic nativeLanguage learningLanguage");
+      .populate({
+        path: "friends",
+        select: "fullName username profilePic nativeLanguage learningLanguage",
+        match: {
+          blocked: { $ne: req.user._id },
+          _id: { $nin: req.user.blocked || [] },
+        },
+      });
 
     res.status(200).json(user.friends);
   } catch (error) {
@@ -40,17 +51,25 @@ export async function sendFriendRequest(req, res) {
 
     // prevent sending req to yourself
     if (myId === recipientId) {
-      return res.status(400).json({ message: "You can't send friend request to yourself" });
+      return res
+        .status(400)
+        .json({ message: "You can't send friend request to yourself" });
     }
 
     const recipient = await User.findById(recipientId);
-    if (!recipient) {
+    if (
+      !recipient ||
+      req.user.blocked.includes(recipientId) ||
+      recipient.blocked.includes(myId)
+    ) {
       return res.status(404).json({ message: "Recipient not found" });
     }
 
     // check if user is already friends
     if (recipient.friends.includes(myId)) {
-      return res.status(400).json({ message: "You are already friends with this user" });
+      return res
+        .status(400)
+        .json({ message: "You are already friends with this user" });
     }
 
     // check if a req already exists
@@ -64,16 +83,21 @@ export async function sendFriendRequest(req, res) {
     if (existingRequest) {
       return res
         .status(400)
-        .json({ message: "A friend request already exists between you and this user" });
+        .json({
+          message: "A friend request already exists between you and this user",
+        });
     }
 
     const friendRequest = await FriendRequest.create({
       sender: myId,
       recipient: recipientId,
+      pairKey: [myId, recipientId].sort().join("-"),
     });
 
     res.status(201).json(friendRequest);
   } catch (error) {
+    if (error.code === 11000)
+      return res.status(409).json({ message: "A request already exists." });
     console.error("Error in sendFriendRequest controller", error.message);
     res.status(500).json({ message: "Internal Server Error" });
   }
@@ -91,11 +115,20 @@ export async function acceptFriendRequest(req, res) {
 
     // Verify the current user is the recipient
     if (friendRequest.recipient.toString() !== req.user.id) {
-      return res.status(403).json({ message: "You are not authorized to accept this request" });
+      return res
+        .status(403)
+        .json({ message: "You are not authorized to accept this request" });
     }
 
-    friendRequest.status = "accepted";
-    await friendRequest.save();
+    if (
+      req.user.blocked.includes(friendRequest.sender) ||
+      !(await User.exists({
+        _id: friendRequest.sender,
+        blocked: { $ne: req.user._id },
+      }))
+    )
+      return res.status(403).json({ message: "This request is unavailable." });
+    // Keep the invitation pending until both idempotent writes succeed.
 
     // add each user to the other's friends array
     // $addToSet: adds elements to an array only if they do not already exist.
@@ -107,6 +140,8 @@ export async function acceptFriendRequest(req, res) {
       $addToSet: { friends: friendRequest.sender },
     });
 
+    friendRequest.status = "accepted";
+    await friendRequest.save();
     res.status(200).json({ message: "Friend request accepted" });
   } catch (error) {
     console.log("Error in acceptFriendRequest controller", error.message);
@@ -119,14 +154,21 @@ export async function getFriendRequests(req, res) {
     const incomingReqs = await FriendRequest.find({
       recipient: req.user.id,
       status: "pending",
-    }).populate("sender", "fullName profilePic nativeLanguage learningLanguage");
+    }).populate(
+      "sender",
+      "fullName profilePic nativeLanguage learningLanguage",
+    );
 
     const acceptedReqs = await FriendRequest.find({
       sender: req.user.id,
       status: "accepted",
     }).populate("recipient", "fullName profilePic");
 
-    res.status(200).json({ incomingReqs, acceptedReqs });
+    // A single populated reference is null when the related account is gone.
+    res.status(200).json({
+      incomingReqs: incomingReqs.filter((request) => request.sender),
+      acceptedReqs: acceptedReqs.filter((request) => request.recipient),
+    });
   } catch (error) {
     console.log("Error in getPendingFriendRequests controller", error.message);
     res.status(500).json({ message: "Internal Server Error" });
@@ -138,7 +180,10 @@ export async function getOutgoingFriendReqs(req, res) {
     const outgoingRequests = await FriendRequest.find({
       sender: req.user.id,
       status: "pending",
-    }).populate("recipient", "fullName profilePic nativeLanguage learningLanguage");
+    }).populate(
+      "recipient",
+      "fullName profilePic nativeLanguage learningLanguage",
+    );
 
     res.status(200).json(outgoingRequests);
   } catch (error) {

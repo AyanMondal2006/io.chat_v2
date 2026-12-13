@@ -5,7 +5,9 @@ import axios from "axios";
 // In production without VITE_API_URL, fallback to relative /api.
 const rawBaseUrl =
   import.meta.env.VITE_API_URL ||
-  (import.meta.env.MODE === "development" ? "http://localhost:5001/api" : "/api");
+  (import.meta.env.MODE === "development"
+    ? "http://localhost:5001/api"
+    : "/api");
 
 let cleanBaseUrl = rawBaseUrl.replace(/\/+$/, "");
 
@@ -26,4 +28,31 @@ axiosInstance.interceptors.request.use((config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
+});
+let refreshing;
+axiosInstance.interceptors.response.use(undefined, async (error) => {
+  const cfg = error.config;
+  if (
+    error.response?.status !== 401 ||
+    !cfg ||
+    cfg._retried ||
+    ["/auth/login", "/auth/signup", "/auth/logout", "/auth/refresh"].includes(
+      cfg.url,
+    )
+  )
+    throw error;
+  cfg._retried = true;
+  refreshing ??= axiosInstance
+    .post("/auth/refresh")
+    .then(({ data }) => {
+      if (localStorage.getItem("iochat_token"))
+        localStorage.setItem("iochat_token", data.token);
+      return data.token;
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  const token = await refreshing;
+  cfg.headers.Authorization = "Bearer " + token;
+  return axiosInstance.request(cfg);
 });

@@ -1,3 +1,4 @@
+import ProfileSafety from "./ProfileSafety.jsx";
 import { Link } from "react-router";
 import { MessageCircleIcon } from "lucide-react";
 import { capitialize } from "../lib/utils.js";
@@ -18,11 +19,9 @@ const FriendCard = ({ friend }) => {
         </div>
 
         <div className="min-w-0 flex-1">
-          <h3 className="truncate font-semibold">
-            {friend.fullName}
-          </h3>
+          <h3 className="truncate font-semibold">{friend.fullName}</h3>
           <p className="mt-1 text-xs text-base-content/55">
-            Your language partner
+            {friend.username ? "@" + friend.username : "Your language partner"}
           </p>
         </div>
       </div>
@@ -54,6 +53,7 @@ const FriendCard = ({ friend }) => {
         <MessageCircleIcon className="size-4" />
         Message
       </Link>
+      <ProfileSafety id={friend._id} />
     </article>
   );
 };

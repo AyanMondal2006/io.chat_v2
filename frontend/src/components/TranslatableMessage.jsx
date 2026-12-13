@@ -1,106 +1,202 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
+import { Link } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Bookmark, Forward, Languages, ListPlus, X } from "lucide-react";
 import {
-  MessageUI as DefaultMessageUI,
+  ContextMenuButton,
+  defaultMessageActionSet,
+  MessageActions,
+  MessageEditedIndicator,
+  MessageStatus,
+  MessageTimestamp,
+  MessageUI,
+  renderText,
+  useContextMenuContext,
   useMessageContext,
 } from "stream-chat-react";
-import { Languages, LoaderCircle, X } from "lucide-react";
-import toast from "react-hot-toast";
-import { translateMessage } from "../lib/api.js";
+import useAuthUser from "../hooks/useAuthUser.js";
+import { getUserFriends, translateMessage } from "../lib/api.js";
+import { useSaveEntry } from "../lib/workspace.js";
+import { privacyHint } from "../lib/privacyHints.js";
+import VoiceTools from "./VoiceTools.jsx";
 
-const TranslatableMessage = (props) => {
-  const { message } = useMessageContext("MessageUI");
+const TextTools = createContext(null);
 
-  const [translation, setTranslation] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [showTranslation, setShowTranslation] = useState(false);
-
-  const handleTranslate = async () => {
-    if (!message?.text?.trim() || loading) return;
-
-    if (translation) {
-      setShowTranslation((previous) => !previous);
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      const result = await translateMessage(message.text, "hi");
-      setTranslation(result.translatedText);
-      setShowTranslation(true);
-    } catch (error) {
-      console.error("Message translation failed:", error);
-
-      toast.error(
-        error.response?.data?.message ||
-          "Could not translate this message. Please try again."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
+function renderBubbleText(...args) {
   return (
-    <div className="w-full">
-      <DefaultMessageUI {...props} />
+    <>
+      {renderText(...args)}
+      <span className="chat-time">
+        <MessageEditedIndicator />
+        <MessageTimestamp />
+        <MessageStatus />
+      </span>
+    </>
+  );
+}
 
-      {message?.text?.trim() && (
-        <div className="mt-1 flex justify-end">
-          <button
-            type="button"
-            onClick={handleTranslate}
-            disabled={loading}
-            aria-label={
-              showTranslation ? "Hide Hindi translation" : "Translate message into Hindi"
-            }
-            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-base-content/60 transition-colors hover:bg-primary/10 hover:text-primary disabled:cursor-wait disabled:opacity-60"
-          >
-            {loading ? (
-              <LoaderCircle size={13} className="animate-spin" />
-            ) : (
-              <Languages size={13} />
-            )}
+function TextActions() {
+  const tools = useContext(TextTools);
+  const { closeMenu } = useContextMenuContext();
+  const { message } = useMessageContext();
+  const save = useSaveEntry();
+  if (!tools || !message.text?.trim()) return null;
+  const saveAs = (kind) =>
+    save.mutate({ kind, text: message.text, reference: message.id });
+  return [
+    [
+      Languages,
+      (tools.show ? "Hide translation" : "Translate message") +
+        " · " +
+        tools.target,
+      () => tools.setShow(!tools.show),
+    ],
+    [Forward, "Forward", () => tools.setForward(true)],
+    [Bookmark, "Save message", () => saveAs("message")],
+    [ListPlus, "Add to tasks", () => saveAs("task")],
+  ].map(([Icon, label, action]) => (
+    <ContextMenuButton
+      key={label}
+      Icon={Icon}
+      onClick={() => {
+        closeMenu();
+        action();
+      }}
+    >
+      {label}
+    </ContextMenuButton>
+  ));
+}
 
-            {loading
-              ? "Translating..."
-              : showTranslation
-                ? "Hide translation"
-                : translation
-                  ? "Show translation"
-                  : "Translate"}
-          </button>
-        </div>
-      )}
+const actions = [
+  { type: "textTools", placement: "dropdown", Component: TextActions },
+  ...defaultMessageActionSet,
+];
 
-{showTranslation && translation && (
-  <div className="mt-1.5 flex w-full justify-end px-1">
-    <div className="w-fit max-w-[85%] min-w-[160px] rounded-xl border border-primary/20 bg-base-200 px-3 py-2 shadow-sm sm:max-w-[70%]">
-      <div className="mb-1 flex items-center gap-1.5">
-        <Languages size={12} className="shrink-0 text-primary" />
+export function ChatMessageActions() {
+  return <MessageActions messageActionSet={actions} />;
+}
 
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-primary">
-          Hindi translation
-        </span>
-
-        <button
-          type="button"
-          onClick={() => setShowTranslation(false)}
-          className="ml-auto rounded-full p-1 text-base-content/60 transition hover:bg-base-300 hover:text-base-content"
-          aria-label="Hide translation"
-          title="Hide translation"
-        >
-          <X size={12} />
+function ForwardTo({ text, close }) {
+  const friends = useQuery({ queryKey: ["friends"], queryFn: getUserFriends });
+  return (
+    <div className="chat-extra">
+      <div className="mb-1 flex items-center justify-between gap-4 font-semibold">
+        Forward to
+        <button aria-label="Cancel forwarding" onClick={close}>
+          <X size={16} />
         </button>
       </div>
-
-      <p className="whitespace-pre-wrap break-words text-sm leading-6 text-base-content">
-        {translation}
-      </p>
-    </div>
-  </div>
-)}
+      <div className="flex max-h-32 flex-wrap gap-2 overflow-auto">
+        {friends.isPending
+          ? "Loading friends…"
+          : friends.isError
+            ? "Friends unavailable."
+            : friends.data.map((friend) => (
+                <Link
+                  key={friend._id}
+                  className="btn btn-sm"
+                  to={"/chat/" + friend._id}
+                  state={{ draft: text }}
+                  onClick={close}
+                >
+                  {friend.fullName}
+                </Link>
+              ))}
+      </div>
     </div>
   );
-};
+}
 
-export default TranslatableMessage;
+function Translation({ text, target, id, userId, close }) {
+  const query = useQuery({
+    queryKey: ["translation", userId, id, text, target],
+    queryFn: ({ signal }) => translateMessage(text, target, signal),
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 120000,
+  });
+  return (
+    <div className="chat-extra flex items-start gap-3" role="status">
+      <Languages size={16} className="mt-0.5 shrink-0 text-primary" />
+      {query.isLoading ? (
+        "Translating…"
+      ) : query.isError ? (
+        <div>
+          {query.error.response?.data?.message || "Translation unavailable."}{" "}
+          <button className="link" onClick={() => query.refetch()}>
+            Retry
+          </button>
+        </div>
+      ) : (
+        <p className="whitespace-pre-wrap">{query.data?.translatedText}</p>
+      )}
+      <button aria-label="Hide translation" onClick={close}>
+        <X size={16} />
+      </button>
+    </div>
+  );
+}
+
+function ChatMessage({ message, user, target, auto, ...props }) {
+  const [show, setShow] = useState(auto);
+  const [forward, setForward] = useState(false);
+  const mine = message.user?.id === user._id;
+  const hint =
+    user.preferences?.privacyHints &&
+    !message.deleted_at &&
+    privacyHint(message.text);
+  return (
+    <div className="w-full" data-mine={mine}>
+      <TextTools.Provider value={{ target, show, setShow, setForward }}>
+        <MessageUI
+          {...props}
+          message={message}
+          showAvatar={false}
+          renderText={renderBubbleText}
+        />
+      </TextTools.Provider>
+      {hint && <p className="chat-extra">{hint}</p>}
+      {import.meta.env.VITE_ENABLE_VOICE_AI === "true" &&
+        mine &&
+        !message.deleted_at &&
+        message.attachments?.some((a) => a.type === "voiceRecording") && (
+          <VoiceTools message={message} target={target} />
+        )}
+      {!message.deleted_at && message.text?.trim() && (
+        <>
+          {forward && (
+            <ForwardTo text={message.text} close={() => setForward(false)} />
+          )}
+          {show && (
+            <Translation
+              text={message.text}
+              target={target}
+              id={message.id}
+              userId={user._id}
+              close={() => setShow(false)}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function TranslatableMessage(props) {
+  const { message } = useMessageContext();
+  const { authUser } = useAuthUser();
+  const target = authUser.preferences?.language || "hi";
+  const auto =
+    !!authUser.preferences?.autoTranslate && message.user?.id !== authUser._id;
+  return (
+    <ChatMessage
+      {...props}
+      key={JSON.stringify([message.id, message.text, target, auto])}
+      message={message}
+      user={authUser}
+      target={target}
+      auto={auto}
+    />
+  );
+}

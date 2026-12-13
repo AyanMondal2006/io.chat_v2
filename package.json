@@ -5,10 +5,13 @@
   "main": "backend/src/server.js",
   "type": "module",
   "scripts": {
-    "start": "node backend/src/server.js",
-    "build": "npm install --prefix backend && npm install --prefix frontend && npm run build --prefix frontend"
+    "start": "npm --prefix backend start",
+    "build": "npm ci --prefix backend && npm ci --prefix frontend && npm run build --prefix frontend"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC"
+  "license": "ISC",
+  "engines": {
+    "node": "24.x"
+  }
 }

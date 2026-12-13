@@ -1,9 +1,13 @@
 import toast from "react-hot-toast";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
   getOutgoingFriendReqs,
-  getRecommendedUsers,
   getUserFriends,
   sendFriendRequest,
 } from "../lib/api";
@@ -18,6 +22,10 @@ import {
   XIcon,
 } from "lucide-react";
 import { Link } from "react-router";
+import { api } from "../lib/workspace.js";
+import { LANGUAGES } from "../constants/index.js";
+import { useDeferredValue } from "react";
+import ProfileSafety from "../components/ProfileSafety.jsx";
 import FriendCard from "../components/FriendCard";
 import { getLanguageFlag } from "../lib/flags.jsx";
 import { capitialize } from "../lib/utils.js";
@@ -39,100 +47,70 @@ const HomePage = () => {
     queryFn: getUserFriends,
   });
 
+  const search = useDeferredValue(searchTerm);
+  const results = useInfiniteQuery({
+    queryKey: ["discovery", search, nativeFilter, learningFilter],
+    initialPageParam: null,
+    queryFn: ({ pageParam, signal }) =>
+      api("get", "/users/discover", undefined, {
+        signal,
+        params: {
+          q: search,
+          native: nativeFilter,
+          learning: learningFilter,
+          before: pageParam || undefined,
+        },
+      }),
+    getNextPageParam: (p) => p.next || undefined,
+  });
+  const recommendedUsers = results.data?.pages.flatMap((p) => p.items) || [];
   const {
-    data: recommendedUsers = [],
-    isLoading: loadingUsers,
+    isPending: loadingUsers,
     isError: usersError,
     refetch: refetchUsers,
-  } = useQuery({
-    queryKey: ["users"],
-    queryFn: getRecommendedUsers,
-  });
+  } = results;
 
   const { data: outgoingFriendReqs = [] } = useQuery({
     queryKey: ["outgoingFriendReqs"],
     queryFn: getOutgoingFriendReqs,
   });
 
+  const {
+    mutate: sendRequestMutation,
+    isPending,
+    variables: pendingUserId,
+  } = useMutation({
+    mutationFn: sendFriendRequest,
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["outgoingFriendReqs"],
+      });
+      toast.success("Friend request sent!");
+    },
+    onError: (error) => {
+      console.error("Failed to send friend request:", error);
+      toast.error(
+        error.response?.data?.message ||
+          "Couldn't send friend request. Please try again.",
+      );
+    },
+  });
 
-const {
-  mutate: sendRequestMutation,
-  isPending,
-  variables: pendingUserId,
-} = useMutation({
-  mutationFn: sendFriendRequest,
-  onSuccess: () => {
-    queryClient.invalidateQueries({
-      queryKey: ["outgoingFriendReqs"],
-    });
-    toast.success("Friend request sent!");
-  },
-  onError: (error) => {
-    console.error("Failed to send friend request:", error);
-    toast.error(
-      error.response?.data?.message ||
-        "Couldn't send friend request. Please try again."
+  const outgoingRequestsIds = useMemo(() => {
+    return new Set(
+      outgoingFriendReqs
+        .map((req) =>
+          typeof req.recipient === "object"
+            ? req.recipient?._id
+            : req.recipient,
+        )
+        .filter(Boolean),
     );
-  },
-});
+  }, [outgoingFriendReqs]);
 
-
-
-const outgoingRequestsIds = useMemo(() => {
-  return new Set(
-    outgoingFriendReqs
-      .map((req) =>
-        typeof req.recipient === "object"
-          ? req.recipient?._id
-          : req.recipient
-      )
-      .filter(Boolean)
-  );
-}, [outgoingFriendReqs]);
-
-
-  const nativeLanguages = useMemo(
-    () =>
-      [...new Set(
-        recommendedUsers
-          .map((user) => user.nativeLanguage)
-          .filter(Boolean)
-      )].sort(),
-    [recommendedUsers]
-  );
-
-  const learningLanguages = useMemo(
-    () =>
-      [...new Set(
-        recommendedUsers
-          .map((user) => user.learningLanguage)
-          .filter(Boolean)
-      )].sort(),
-    [recommendedUsers]
-  );
-
-  const filteredUsers = useMemo(() => {
-    const search = searchTerm.trim().toLowerCase();
-
-    return recommendedUsers.filter((user) => {
-      const matchesSearch =
-        !search ||
-        user.fullName?.toLowerCase().includes(search) ||
-        user.location?.toLowerCase().includes(search) ||
-        user.bio?.toLowerCase().includes(search);
-
-      const matchesNative =
-        nativeFilter === "all" ||
-        user.nativeLanguage === nativeFilter;
-
-      const matchesLearning =
-        learningFilter === "all" ||
-        user.learningLanguage === learningFilter;
-
-      return matchesSearch && matchesNative && matchesLearning;
-    });
-  }, [recommendedUsers, searchTerm, nativeFilter, learningFilter]);
-
+  const nativeLanguages = LANGUAGES.map((s) => s.toLowerCase());
+  const learningLanguages = nativeLanguages;
+  const filteredUsers = recommendedUsers;
   const clearFilters = () => {
     setSearchTerm("");
     setNativeFilter("all");
@@ -147,7 +125,6 @@ const outgoingRequestsIds = useMemo(() => {
   return (
     <main className="min-h-full px-4 py-6 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl space-y-12">
-
         {/* FRIENDS SECTION */}
         <section>
           <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -254,7 +231,7 @@ const outgoingRequestsIds = useMemo(() => {
                 <input
                   type="search"
                   className="grow"
-                  placeholder="Search name, location, bio..."
+                  placeholder="Search name, @username, location, bio..."
                   value={searchTerm}
                   onChange={(event) => setSearchTerm(event.target.value)}
                   aria-label="Search learners"
@@ -302,10 +279,7 @@ const outgoingRequestsIds = useMemo(() => {
 
             {hasActiveFilters && (
               <div className="mt-3 flex justify-end">
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={clearFilters}
-                >
+                <button className="btn btn-ghost btn-sm" onClick={clearFilters}>
                   <XIcon className="size-4" />
                   Clear filters
                 </button>
@@ -344,7 +318,8 @@ const outgoingRequestsIds = useMemo(() => {
                 New connections are on their way
               </h3>
               <p className="mt-2 text-sm text-base-content/65">
-                There aren't any recommendations available right now. Check back soon!
+                There aren't any recommendations available right now. Check back
+                soon!
               </p>
             </div>
           ) : filteredUsers.length === 0 ? (
@@ -395,7 +370,7 @@ const outgoingRequestsIds = useMemo(() => {
                         )}
 
                         <p className="mt-2 text-xs text-base-content/50">
-                          Language exchange partner
+                          {user.username ? "@" + user.username : "Language exchange partner"}
                         </p>
                       </div>
                     </div>
@@ -428,12 +403,13 @@ const outgoingRequestsIds = useMemo(() => {
 
                     <button
                       className={`btn mt-5 w-full rounded-xl ${
-                        hasRequestBeenSent
-                          ? "btn-outline"
-                          : "btn-primary"
+                        hasRequestBeenSent ? "btn-outline" : "btn-primary"
                       }`}
                       onClick={() => sendRequestMutation(user._id)}
-                      disabled={hasRequestBeenSent || (isPending && pendingUserId === user._id)}
+                      disabled={
+                        hasRequestBeenSent ||
+                        (isPending && pendingUserId === user._id)
+                      }
                     >
                       {hasRequestBeenSent ? (
                         <>
@@ -444,15 +420,25 @@ const outgoingRequestsIds = useMemo(() => {
                         <>
                           <UserPlusIcon className="size-4" />
                           {isPending && pendingUserId === user._id
-  ? "Sending..."
-  : "Send Friend Request"}
+                            ? "Sending..."
+                            : "Send Friend Request"}
                         </>
                       )}
                     </button>
+                    <ProfileSafety id={user._id} />
                   </article>
                 );
               })}
             </div>
+          )}
+          {results.hasNextPage && (
+            <button
+              className="btn mt-4"
+              disabled={results.isFetchingNextPage}
+              onClick={() => results.fetchNextPage()}
+            >
+              Load more partners
+            </button>
           )}
         </section>
       </div>
@@ -461,5 +447,3 @@ const outgoingRequestsIds = useMemo(() => {
 };
 
 export default HomePage;
-
-

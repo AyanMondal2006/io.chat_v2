@@ -1,227 +1,353 @@
+import { lazy, Suspense, useState } from "react";
+import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
 import {
-  MessageCircle,
+  ArrowLeft,
   Search,
-  Users,
-  RefreshCw,
-  ArrowUpRight,
+  SquarePen,
+  Star,
+  UserRoundPlus,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-
+import useAuthUser from "../hooks/useAuthUser.js";
+import {
+  channelId,
+  useChatPreviews,
+  useChatSession,
+} from "../hooks/useChatSession.js";
 import { getUserFriends } from "../lib/api.js";
-import { getLanguageFlag } from "../lib/flags.jsx";
-import { capitialize } from "../lib/utils.js";
+import { api, errorMessage } from "../lib/workspace.js";
+import ProfileAvatar from "../components/ProfileAvatar.jsx";
+import ThemeSelector from "../components/ThemeSelector.jsx";
+import ChatLoader from "../components/ChatLoader.jsx";
+import "./chat.css";
 
-const ChatDashboardPage = () => {
-  const [searchTerm, setSearchTerm] = useState("");
+const ChatPage = lazy(() => import("./ChatPage.jsx"));
 
-  const {
-    data: friends = [],
-    isLoading,
-    isError,
-    refetch,
-  } = useQuery({
-    queryKey: ["friends"],
-    queryFn: getUserFriends,
+function previewTime(time) {
+  const date = new Date(time);
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) {
+    return date.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+  }
+  today.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Yesterday";
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+function readFavorites(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+function ChatList({ navigation, session, user, friends, selected }) {
+  const [term, setTerm] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [picking, setPicking] = useState(false);
+  const favoritesKey = "iochat-favorites:" + user._id;
+  const [favorites, setFavorites] = useState(() => readFavorites(favoritesKey));
+  const counts = useQuery({
+    queryKey: ["unread", user._id],
+    queryFn: () => api("get", "/chat/unread"),
+    enabled: !!friends.data?.length,
+    staleTime: 30000,
+    refetchInterval: user.preferences?.lowBandwidth ? false : 60000,
+    retry: false,
   });
-
-  const filteredFriends = useMemo(() => {
-    const search = searchTerm.trim().toLowerCase();
-
-    if (!search) return friends;
-
-    return friends.filter((friend) =>
-      [
-        friend.fullName,
-        friend.nativeLanguage,
-        friend.learningLanguage,
-      ].some((value) => value?.toLowerCase().includes(search)),
+  const previews = useChatPreviews(
+    session.client,
+    user._id,
+    user.preferences?.lowBandwidth ? null : friends.data,
+  );
+  const unreadById = new Map(
+    counts.data?.channels?.map((c) => [c.id, c.unread]),
+  );
+  const needle = term.trim().toLowerCase();
+  const list = (friends.data || []).map((friend) => {
+    const id = channelId(user._id, friend._id);
+    return {
+      friend,
+      unread: unreadById.get(id) || 0,
+      favorite: favorites.includes(friend._id),
+      last: previews[id],
+    };
+  });
+  const unreadChats = list.filter((row) => row.unread > 0).length;
+  const rows = list
+    .filter(
+      ({ friend, unread, favorite }) =>
+        (picking ||
+          filter === "All" ||
+          (filter === "Unread" ? unread : favorite)) &&
+        [friend.fullName, friend.nativeLanguage, friend.learningLanguage].some(
+          (value) => value?.toLowerCase().includes(needle),
+        ),
+    )
+    .sort(
+      (a, b) =>
+        (!picking &&
+          ((b.last?.time || 0) - (a.last?.time || 0) || b.unread - a.unread)) ||
+        a.friend.fullName.localeCompare(b.friend.fullName),
     );
-  }, [friends, searchTerm]);
+
+  function toggleFavorite(id) {
+    const next = favorites.includes(id)
+      ? favorites.filter((item) => item !== id)
+      : [...favorites, id];
+    setFavorites(next);
+    try {
+      localStorage.setItem(favoritesKey, JSON.stringify(next));
+    } catch {
+      // Favorites still work for this session if storage is unavailable.
+    }
+  }
+
+  function switchPicker(open) {
+    setPicking(open);
+    setTerm("");
+    setFilter("All");
+  }
 
   return (
-    <div className="min-h-full bg-[#080e1c] px-4 py-6 text-slate-100 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl">
-        {/* Page heading */}
-        <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-violet-400">
-              <MessageCircle size={16} />
-              Your conversations
-            </div>
-
-            <h1 className="text-3xl font-bold tracking-tight text-white">
-              Messages
-            </h1>
-
-            <p className="mt-2 text-sm text-slate-400">
-              Connect with your language partners and keep the conversation going.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 self-start rounded-xl border border-white/10 bg-[#101a30] px-4 py-3">
-            <Users size={18} className="text-violet-400" />
-            <span className="text-sm text-slate-300">
-              {friends.length}{" "}
-              {friends.length === 1 ? "friend" : "friends"}
-            </span>
-          </div>
+    <section className="chat-list" aria-label="Conversations">
+      <header className="flex h-[4.5rem] shrink-0 items-center gap-2 px-4">
+        {picking ? (
+          <button
+            className="btn btn-circle btn-ghost btn-sm"
+            aria-label="Back to chats"
+            onClick={() => switchPicker(false)}
+          >
+            <ArrowLeft size={20} />
+          </button>
+        ) : (
+          navigation
+        )}
+        <h1 className="flex-1 text-2xl font-bold tracking-tight">
+          {picking ? "New chat" : "Chats"}
+        </h1>
+        {!picking && (
+          <>
+            <ThemeSelector />
+            <button
+              className="btn btn-circle btn-primary btn-sm size-9"
+              title="New chat"
+              aria-label="New chat"
+              onClick={() => switchPicker(true)}
+            >
+              <SquarePen size={17} />
+            </button>
+          </>
+        )}
+      </header>
+      <label className="chat-search">
+        <Search size={17} />
+        <input
+          type="search"
+          className="min-w-0 flex-1 bg-transparent outline-none"
+          placeholder={picking ? "Search friends" : "Search names or languages"}
+          aria-label="Search conversations"
+          value={term}
+          onChange={(event) => setTerm(event.target.value)}
+        />
+      </label>
+      {picking ? (
+        <Link
+          className="mx-4 mt-3 flex items-center gap-3 rounded-lg p-3 text-sm font-semibold text-primary hover:bg-primary/10"
+          to="/"
+        >
+          <UserRoundPlus size={19} /> Find a partner
+        </Link>
+      ) : (
+        <div
+          className="chat-filters"
+          role="group"
+          aria-label="Filter conversations"
+        >
+          {["All", "Unread", "Favorites"].map((name) => (
+            <button
+              key={name}
+              aria-pressed={filter === name}
+              onClick={() => setFilter(name)}
+            >
+              {name}
+              {name === "Unread" && unreadChats > 0 && " " + unreadChats}
+            </button>
+          ))}
         </div>
-
-        {/* Search */}
-        <div className="mb-6 rounded-2xl border border-white/10 bg-[#0c1427] p-3 sm:p-4">
-          <label className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#111c32] px-4 py-3 transition focus-within:border-violet-400/50">
-            <Search size={19} className="shrink-0 text-slate-400" />
-
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Search friends or languages..."
-              aria-label="Search conversations"
-              className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
-            />
-          </label>
-        </div>
-
-        {/* Conversation list */}
-        <section>
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-white">
-              Your friends
-            </h2>
-
-            <span className="text-xs text-slate-500">
-              {filteredFriends.length} shown
-            </span>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
+        {friends.isLoading ? (
+          <div aria-label="Loading conversations" className="space-y-2 p-2">
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="skeleton h-16" />
+            ))}
           </div>
-
-          {isLoading ? (
-            <div className="space-y-3">
-              {[1, 2, 3, 4].map((item) => (
-                <div
-                  key={item}
-                  className="h-24 animate-pulse rounded-2xl border border-white/5 bg-[#101a30]"
-                />
-              ))}
-            </div>
-          ) : isError ? (
-            <div className="rounded-2xl border border-rose-400/20 bg-[#101a30] p-8 text-center">
-              <p className="font-semibold text-white">
-                Couldn't load your conversations.
-              </p>
-
-              <p className="mt-2 text-sm text-slate-400">
-                Check your connection and try again.
-              </p>
-
-              <button
-                type="button"
-                onClick={() => refetch()}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-violet-500"
+        ) : friends.isError ? (
+          <div role="alert" className="p-5 text-sm">
+            {errorMessage(friends.error)}{" "}
+            <button className="link" onClick={() => friends.refetch()}>
+              Retry
+            </button>
+          </div>
+        ) : !rows.length ? (
+          <div className="px-4 py-10 text-center text-sm" role="status">
+            {!list.length ? (
+              <>
+                <p>Add a friend to start a conversation.</p>
+                {!picking && (
+                  <Link to="/" className="btn btn-primary btn-sm mt-4">
+                    Find a partner
+                  </Link>
+                )}
+              </>
+            ) : needle ? (
+              "No matching conversations."
+            ) : filter === "Unread" ? (
+              counts.isError ? (
+                "Unread counts unavailable."
+              ) : counts.isLoading ? (
+                "Checking messages…"
+              ) : (
+                "You're all caught up."
+              )
+            ) : (
+              "Star a chat to see it here."
+            )}
+          </div>
+        ) : (
+          rows.map(({ friend, unread, favorite, last }) => {
+            const languages = [friend.nativeLanguage, friend.learningLanguage]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <div
+                key={friend._id}
+                className="chat-row"
+                data-active={selected === friend._id}
               >
-                <RefreshCw size={16} />
-                Try again
-              </button>
-            </div>
-          ) : filteredFriends.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/10 bg-[#0c1427] px-5 py-14 text-center">
-              <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-violet-500/10">
-                <MessageCircle size={26} className="text-violet-400" />
-              </div>
-
-              <h3 className="text-lg font-semibold text-white">
-                {friends.length === 0
-                  ? "Your conversations start here"
-                  : "No matching friends"}
-              </h3>
-
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-400">
-                {friends.length === 0
-                  ? "Connect with other learners first. Once you have friends, you can start chatting with them here."
-                  : "Try another name or language."}
-              </p>
-
-              {friends.length === 0 && (
                 <Link
-                  to="/"
-                  className="mt-5 inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-violet-500"
+                  to={"/chat/" + friend._id}
+                  aria-current={selected === friend._id ? "page" : undefined}
+                  onClick={() => {
+                    if (picking) switchPicker(false);
+                  }}
                 >
-                  Find language partners
-                  <ArrowUpRight size={16} />
-                </Link>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {filteredFriends.map((friend) => (
-                <Link
-                  key={friend._id}
-                  to={`/chat/${friend._id}`}
-                  className="group flex min-w-0 items-center gap-3 rounded-2xl border border-white/10 bg-[#0c1427] p-3 transition duration-200 hover:border-violet-400/30 hover:bg-[#111c32] sm:gap-4 sm:p-4"
-                >
-                  {/* Avatar */}
-                  <div className="relative size-12 shrink-0 sm:size-14">
-                    <div className="flex size-full items-center justify-center overflow-hidden rounded-full bg-indigo-950 ring-2 ring-white/5 transition group-hover:ring-violet-400/30">
-                      <img
-                        src={friend.profilePic || "/i.png"}
-                        alt={friend.fullName || "Friend"}
-                        className="size-full object-cover"
-                        loading="lazy"
-                      />
-                    </div>
-                  </div>
-
-                  {/* User information */}
+                  <ProfileAvatar
+                    src={friend.profilePic}
+                    name={friend.fullName}
+                    className="size-12"
+                  />
                   <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-sm font-semibold text-white sm:text-base">
-                      {friend.fullName || "Language partner"}
-                    </h3>
-
-                    <p className="mt-1 truncate text-xs text-slate-400 sm:text-sm">
-                      Your language-learning partner
-                    </p>
-
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {friend.nativeLanguage && (
-                        <span className="inline-flex items-center gap-1 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1 text-[11px] text-slate-300">
-                          {getLanguageFlag(friend.nativeLanguage)}
-                          <span>
-                            Native: {capitialize(friend.nativeLanguage)}
-                          </span>
-                        </span>
-                      )}
-
-                      {friend.learningLanguage && (
-                        <span className="inline-flex items-center gap-1 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1 text-[11px] text-slate-300">
-                          {getLanguageFlag(friend.learningLanguage)}
-                          <span>
-                            Learning: {capitialize(friend.learningLanguage)}
-                          </span>
-                        </span>
+                    <div className="flex items-center gap-2">
+                      <span className="flex-1 truncate font-semibold">
+                        {friend.fullName}
+                      </span>
+                      {!picking && !!last?.time && (
+                        <time
+                          className={unread ? "text-primary" : "opacity-65"}
+                          dateTime={new Date(last.time).toISOString()}
+                        >
+                          {previewTime(last.time)}
+                        </time>
                       )}
                     </div>
-                  </div>
-
-                  {/* Open chat */}
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="hidden text-sm font-medium text-violet-300 sm:inline">
-                      Message
-                    </span>
-
-                    <div className="flex size-9 items-center justify-center rounded-xl bg-violet-500/10 text-violet-300 transition group-hover:bg-violet-600 group-hover:text-white">
-                      <MessageCircle size={17} />
+                    <div className="mt-1 flex items-center gap-2 pr-7 text-sm">
+                      {!picking && last ? (
+                        <span
+                          className={
+                            unread
+                              ? "truncate font-medium"
+                              : "truncate opacity-70"
+                          }
+                        >
+                          {last.from === user._id && "You: "}
+                          {last.text}
+                        </span>
+                      ) : (
+                        <span className="truncate capitalize opacity-70">
+                          {languages || "Start chatting"}
+                        </span>
+                      )}
+                      {!picking && unread > 0 && (
+                        <span
+                          className="chat-count"
+                          aria-label={unread + " unread messages"}
+                        >
+                          {unread}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </Link>
-              ))}
-            </div>
-          )}
-        </section>
+                {!picking && (
+                  <button
+                    className="chat-star"
+                    aria-label={"Favorite " + friend.fullName}
+                    title={
+                      favorite ? "Remove from favorites" : "Add to favorites"
+                    }
+                    aria-pressed={favorite}
+                    onClick={() => toggleFavorite(friend._id)}
+                  >
+                    <Star size={15} fill={favorite ? "currentColor" : "none"} />
+                  </button>
+                )}
+              </div>
+            );
+          })
+        )}
       </div>
+    </section>
+  );
+}
+
+export default function ChatDashboardPage({ navigation }) {
+  const { id } = useParams();
+  const { authUser } = useAuthUser();
+  const friends = useQuery({ queryKey: ["friends"], queryFn: getUserFriends });
+  const session = useChatSession(
+    authUser,
+    !!id || (!!friends.data?.length && !authUser.preferences?.lowBandwidth),
+  );
+  return (
+    <div className="chat-workspace" data-open={!!id}>
+      <ChatList
+        navigation={navigation}
+        session={session}
+        user={authUser}
+        friends={friends}
+        selected={id}
+      />
+      <section className="chat-room" aria-label="Conversation">
+        {id ? (
+          <Suspense fallback={<ChatLoader />}>
+            <ChatPage key={id} targetUserId={id} session={session} />
+          </Suspense>
+        ) : (
+          <div className="chat-welcome">
+            <img src="/chat-welcome.svg" width="260" height="176" alt="" />
+            <h2 className="mt-4 text-3xl font-bold tracking-tight">
+              Your messages
+            </h2>
+            <p className="mt-2 text-sm opacity-75">
+              Choose a chat to start a conversation.
+            </p>
+            <Link
+              to="/"
+              className="btn btn-primary mt-6 gap-2 rounded-full px-5"
+            >
+              <UserRoundPlus size={18} /> Find a partner
+            </Link>
+          </div>
+        )}
+      </section>
     </div>
   );
-};
-
-export default ChatDashboardPage;
+}

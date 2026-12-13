@@ -24,3 +24,7 @@ dist-ssr
 *.sw?
 
 .env
+.env.*
+!.env.example
+/backend/env
+/frontend/env

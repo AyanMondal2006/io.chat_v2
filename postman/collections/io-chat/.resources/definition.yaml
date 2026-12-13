@@ -1,0 +1,5 @@
+$kind: collection
+name: io.chat local contracts
+variables:
+  - key: baseUrl
+    value: 'http://127.0.0.1:5001/api'

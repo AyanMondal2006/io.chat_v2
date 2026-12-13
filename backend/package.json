@@ -4,7 +4,8 @@
   "description": "",
   "main": "src/server.js",
   "scripts": {
-    "dev": "nodemon src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
     "start": "node src/server.js"
   },
   "keywords": [],
@@ -20,9 +21,10 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.11.2",
     "openai": "^7.43.0",
+    "sharp": "^0.35.6",
     "stream-chat": "^9.54.0"
   },
-  "devDependencies": {
-    "nodemon": "^3.1.14"
+  "engines": {
+    "node": "24.x"
   }
 }
