@@ -3,6 +3,7 @@ import { once } from "node:events";
 import User from "../models/User.js";
 import FriendRequest from "../models/FriendRequest.js";
 import Entry from "../models/Entry.js";
+import AssistantChat from "../models/AssistantChat.js";
 import { Community, CommunityPost } from "../models/Community.js";
 import UserReport from "../models/UserReport.js";
 import { streamClient } from "../lib/stream.js";
@@ -30,6 +31,7 @@ router.get("/export", async (req, res) => {
   await send("profile", req.user);
   const sets = [
     ["workspace", Entry.find({ owner: id })],
+    ["assistant-chat", AssistantChat.find({ owner: id })],
     [
       "friend-request",
       FriendRequest.find({ $or: [{ sender: id }, { recipient: id }] }),

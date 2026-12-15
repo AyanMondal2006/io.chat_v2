@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
-import jwt from "jsonwebtoken";
 import User from "../models/User.js";
-import { streamClient } from "../lib/stream.js";
+import { generateVideoServerToken, streamClient } from "../lib/stream.js";
 
 export async function friendship(user, peerId) {
   if (
@@ -37,16 +36,12 @@ export async function provision(user, peer, kind) {
       "https://video.stream-io-api.com/api/v2";
     const url = new URL(base.replace(/\/+$/, "") + "/video/call/default/" + id);
     url.searchParams.set("api_key", process.env.STREAM_API_KEY);
-    const token = jwt.sign({ server: true }, process.env.STREAM_API_SECRET, {
-      algorithm: "HS256",
-      expiresIn: "2m",
-    });
     const res = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "stream-auth-type": "jwt",
-        Authorization: token,
+        Authorization: generateVideoServerToken(),
       },
       body: JSON.stringify({
         data: {
@@ -56,7 +51,15 @@ export async function provision(user, peer, kind) {
       }),
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) throw new Error("Call service unavailable");
+    if (!res.ok) {
+      const failure = await res.json().catch(() => null);
+      // Keep provider diagnostics server-side without logging the token or URL.
+      console.error("Stream Video room setup failed", {
+        status: res.status,
+        code: Number.isInteger(failure?.code) ? failure.code : undefined,
+      });
+      throw new Error("Call service unavailable");
+    }
   }
   return id;
 }

@@ -178,7 +178,7 @@ const chatComponents = {
   ),
 };
 
-export default function ChatPage({ targetUserId, session }) {
+export default function ChatPage({ targetUserId, session, wallpaperControl }) {
   const navigate = useNavigate();
   const searchVersion = useRef(0);
 
@@ -404,6 +404,7 @@ export default function ChatPage({ targetUserId, session }) {
               >
                 <Search size={20} />
               </button>
+              {wallpaperControl}
               {/* Message search panel */}
               {searchOpen && (
                 <div className="absolute z-30 left-2 right-2 top-full mt-2 rounded-xl border border-base-300 bg-base-100 p-3 text-base-content shadow-xl sm:left-auto sm:right-4 sm:w-96 sm:max-w-[95%]">

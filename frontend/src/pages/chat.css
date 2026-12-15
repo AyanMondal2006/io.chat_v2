@@ -77,14 +77,35 @@
   min-width: 0;
   background: var(--chat-canvas);
 }
-.chat-room::before {
+.chat-room::before,
+.wallpaper-preview::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   background: var(--chat-ink);
   mask: url("/chat-pattern.svg") repeat;
-  opacity: 0.055;
+  opacity: var(--chat-pattern, 0.055);
+}
+.wallpaper-preview {
+  @apply relative isolate flex flex-col gap-2 overflow-hidden rounded-2xl p-4 text-sm;
+}
+.wallpaper-preview > span {
+  @apply w-fit rounded-2xl rounded-bl-sm px-3 py-2 shadow;
+  background: var(--str-chat__chat-bg-incoming);
+}
+.wallpaper-preview > span + span {
+  @apply self-end rounded-2xl rounded-br-sm;
+  background: var(--str-chat__chat-bg-outgoing);
+}
+.wallpaper-option {
+  @apply rounded-xl border border-base-content/10 p-1.5 text-xs hover:bg-base-200;
+}
+.wallpaper-option[aria-pressed="true"] {
+  @apply border-primary bg-primary/10;
+}
+.wallpaper-option > span {
+  @apply mb-1 grid h-8 place-items-center rounded-lg;
 }
 .chat-welcome {
   @apply flex h-full flex-col items-center justify-center p-6 text-center;
@@ -99,6 +120,9 @@
 }
 .chat-header {
   @apply relative z-10 flex h-[4.5rem] shrink-0 items-center gap-3 border-b border-base-300 bg-base-100 px-5 text-base-content;
+}
+.chat-header dialog:not([open]) {
+  display: none;
 }
 .chat-presence {
   @apply inline-flex items-center gap-1.5;
@@ -259,6 +283,10 @@
   }
   .chat-header h2 {
     font-size: 0.94rem;
+  }
+  .chat-header > button,
+  .chat-header > a {
+    @apply size-8 min-h-8;
   }
   .chat-input {
     width: calc(100% - 1rem);

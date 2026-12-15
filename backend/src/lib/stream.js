@@ -1,4 +1,5 @@
 import "dotenv/config";
+import jwt from "jsonwebtoken";
 import { StreamChat } from "stream-chat";
 
 export function streamClient() {
@@ -23,4 +24,14 @@ export function generateStreamToken(userId) {
     String(userId),
     Math.floor(Date.now() / 1000) + 3600,
   );
+}
+
+export function generateVideoServerToken() {
+  // Stream rejects future iat values. Allow a small clock difference while
+  // keeping the token's total lifetime bounded to two minutes.
+  const iat = Math.floor(Date.now() / 1000) - 15;
+  return jwt.sign({ server: true, iat }, process.env.STREAM_API_SECRET, {
+    algorithm: "HS256",
+    expiresIn: "2m",
+  });
 }

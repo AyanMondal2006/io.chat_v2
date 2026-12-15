@@ -19,6 +19,8 @@ import { api, errorMessage } from "../lib/workspace.js";
 import ProfileAvatar from "../components/ProfileAvatar.jsx";
 import ThemeSelector from "../components/ThemeSelector.jsx";
 import ChatLoader from "../components/ChatLoader.jsx";
+import ChatWallpaper from "../components/ChatWallpaper.jsx";
+import { loadWallpaper, wallpaperStyle } from "../lib/wallpaper.js";
 import "./chat.css";
 
 const ChatPage = lazy(() => import("./ChatPage.jsx"));
@@ -311,6 +313,7 @@ function ChatList({ navigation, session, user, friends, selected }) {
 export default function ChatDashboardPage({ navigation }) {
   const { id } = useParams();
   const { authUser } = useAuthUser();
+  const [wallpaper, setWallpaper] = useState(() => loadWallpaper(authUser._id));
   const friends = useQuery({ queryKey: ["friends"], queryFn: getUserFriends });
   const session = useChatSession(
     authUser,
@@ -325,10 +328,25 @@ export default function ChatDashboardPage({ navigation }) {
         friends={friends}
         selected={id}
       />
-      <section className="chat-room" aria-label="Conversation">
+      <section
+        className="chat-room"
+        aria-label="Conversation"
+        style={id ? wallpaperStyle(wallpaper) : undefined}
+      >
         {id ? (
           <Suspense fallback={<ChatLoader />}>
-            <ChatPage key={id} targetUserId={id} session={session} />
+            <ChatPage
+              key={id}
+              targetUserId={id}
+              session={session}
+              wallpaperControl={
+                <ChatWallpaper
+                  userId={authUser._id}
+                  value={wallpaper}
+                  onSave={setWallpaper}
+                />
+              }
+            />
           </Suspense>
         ) : (
           <div className="chat-welcome">

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { simulateConversation } from "./stream-fixture.mjs";
 import { verifyAuth } from "./auth-flow.mjs";
+import { verifyAssistant, verifyWallpaper } from "./assistant-flow.mjs";
 import { chromium, firefox, webkit } from "playwright-core";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
@@ -215,6 +216,7 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
   await page.getByText("Unable to connect to chat").waitFor();
   await page.goto(url + "/call/local");
   await page.getByRole("button", { name: "Retry call" }).waitFor();
+  await page.getByText("This call link is invalid for your account.").waitFor();
   await page.goto(url + "/test/composer.html");
   const draft = page.getByRole("textbox");
   await draft.fill("draft one");
@@ -235,6 +237,10 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
   );
   await page.getByRole("button", { name: "Use revised draft" }).click();
   assert.equal(await draft.inputValue(), "Edited");
+  await t.test(
+    "reopen, search, rename, continue and delete assistant conversations",
+    () => verifyAssistant(page, url),
+  );
   const stream = await simulateConversation(page);
   await page.route("**/api/users/friends", (route) =>
     route.fulfill({
@@ -305,6 +311,9 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
   assert.equal(await list.getByText("Another friend").count(), 0);
   await list.getByText(stream.peer.name).click();
   await room.getByText("Local conversation history", { exact: true }).waitFor();
+  await t.test("wallpaper presets, photo upload, persistence and reset", () =>
+    verifyWallpaper(page, room),
+  );
   const composer = page.locator("textarea.str-chat__message-textarea");
   await room.getByRole("button", { name: "Insert emoji" }).click();
   await room.getByRole("button", { name: "👍" }).click();
@@ -376,6 +385,7 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
   await page.waitForURL("**/call/test-a-test-b");
   const retryCall = page.getByRole("button", { name: "Retry call" });
   await retryCall.waitFor();
+  await page.getByText("Fixture offline", { exact: true }).waitFor();
   const firstAttempts = roomRequests;
   await retryCall.click();
   await retryCall.waitFor();

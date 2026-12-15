@@ -29,7 +29,12 @@ router.post(
     try {
       res.json({ id: await provision(req.user, peer, kind) });
     } catch {
-      res.status(503).json({ message: "Communication service unavailable." });
+      res.status(503).json({
+        message:
+          kind === "call"
+            ? "The server couldn’t prepare the video call. Please retry shortly."
+            : "Communication service unavailable.",
+      });
     }
   },
 );

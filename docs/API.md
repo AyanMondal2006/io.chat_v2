@@ -43,6 +43,13 @@ Send a JPEG, PNG or WebP data URL in `photo` (up to 5 MiB and 48 megapixels), or
 | POST /chat/translate | text up to 5,000 characters, optional source and target | originalText, translatedText, source and target |
 | POST /chat/voice-transcript | own Stream messageId, consent set to true | transcript text when enabled |
 | POST /ai | consent set to true, action, text up to 12,000 characters | generated text for preview |
+| GET /ai/chats | optional title search q and pagination offset | up to 30 chat titles and IDs ordered by last update, plus next offset |
+| GET /ai/chats/:id | session | title and saved question and answer pairs |
+| POST /ai/chats | consent set to true, action, text, optional includeHistory, chatId and turnCount | the saved chat after a successful answer |
+| PATCH /ai/chats/:id | title up to 100 characters | updated title and timestamp |
+| DELETE /ai/chats/:id | session | 204 after removing the chat |
+
+Saved assistant chats belong to the signed-in account and appear in account exports. Omit chatId for a new chat. To continue one, send its ID and the number of loaded turns as turnCount. Reload on 409 if another request changed the conversation. Each chat supports 100 exchanges. Actions are assistant, practice, clarity and summary. Only includeHistory set to true shares up to four previous exchanges with the provider, within the 12,000-character input limit. Standalone POST /ai previews stay out of history.
 
 Correction offsets and lengths refer to the submitted UTF-16 string. Clients must apply suggestions only to that same draft. The model actions include assistant, grammar, clarity, professional, friendly, polite, concise, expand, simplify, alternatives, replies, summary, practice and exercise. The news takeaways action requires NEWS_AI_ENABLED, a submitted excerpt and consent. The server returns up to three complete sentences selected from the excerpt, in their original order. Invalid model selections return 503. The user's own send action submits the final chat message through Stream.
 

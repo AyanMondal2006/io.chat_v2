@@ -1,9 +1,29 @@
 import { Router } from "express";
+import mongoose from "mongoose";
+import {
+  askAssistant,
+  recentChats,
+  openChat,
+  renameChat,
+  deleteChat,
+} from "../controllers/assistant.controller.js";
 import { protectRoute } from "../middleware/auth.middleware.js";
 import { limitRequests } from "../middleware/limits.js";
 import { generate, instructions } from "../services/assistant.js";
 const router = Router();
-router.post("/", protectRoute, limitRequests(10), async (req, res) => {
+const generationLimit = limitRequests(10);
+router.use(protectRoute);
+router.param("id", (req, res, next, id) => {
+  if (!mongoose.isObjectIdOrHexString(id))
+    return res.status(404).json({ message: "Chat not found." });
+  next();
+});
+router.get("/chats", recentChats);
+router.post("/chats", generationLimit, askAssistant);
+router.get("/chats/:id", openChat);
+router.patch("/chats/:id", renameChat);
+router.delete("/chats/:id", deleteChat);
+router.post("/", generationLimit, async (req, res) => {
   const { action, text, consent } = req.body ?? {};
   if (consent !== true)
     return res.status(403).json({

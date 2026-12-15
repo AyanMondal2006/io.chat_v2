@@ -44,7 +44,7 @@ export default function App() {
     ["/calls", Calls],
     ["/studio", Studio],
     ["/news", News],
-    ["/assistant", Assistant],
+    ["/assistant/:id?", Assistant],
     ["/settings", Settings],
     ["/profile", Profile],
     ["/", Home],
@@ -65,9 +65,11 @@ export default function App() {
                   <Navigate replace to={authUser ? home : "/login"} />
                 ) : Page === Call ? (
                   <Call />
-                ) : Page === Chats ? (
+                ) : Page === Chats || Page === Assistant ? (
                   <Layout showSidebar compact>
-                    {(navigation) => <Chats key={authUser._id} navigation={navigation} />}
+                    {(navigation) => (
+                      <Page key={authUser._id} navigation={navigation} />
+                    )}
                   </Layout>
                 ) : (
                   <Layout showSidebar>

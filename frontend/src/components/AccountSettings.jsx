@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "../lib/workspace.js";
+import { wallpaperKey } from "../lib/wallpaper.js";
 
 export default function AccountSettings() {
   const cache = useQueryClient();
@@ -23,6 +24,9 @@ export default function AccountSettings() {
         setStatus("Account data exported.");
       } else if (kind === "delete") {
         await api("delete", "/account", { password, confirm });
+        localStorage.removeItem(
+          wallpaperKey(cache.getQueryData(["authUser"])?.user?._id),
+        );
         localStorage.removeItem("iochat_token");
         cache.clear();
         window.location.replace("/login");
@@ -64,8 +68,8 @@ export default function AccountSettings() {
         <summary className="cursor-pointer text-error">Delete account</summary>
         <p className="my-2 text-sm">
           This closes your account and queues removal of your profile,
-          workspace, posts and communication data. Active communities transfer
-          to a remaining member. This action is permanent.
+          workspace, assistant chats, posts and communication data. Active
+          communities transfer to a remaining member. This action is permanent.
         </p>
         <form
           className="grid gap-2"

@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import Entry from "../models/Entry.js";
+import AssistantChat from "../models/AssistantChat.js";
 import FriendRequest from "../models/FriendRequest.js";
 import { Session } from "../models/Session.js";
 import { Community, CommunityPost } from "../models/Community.js";
@@ -64,6 +65,7 @@ async function processAccount(user) {
   await Promise.all([
     Session.deleteMany({ user: id }),
     Entry.deleteMany({ owner: id }),
+    AssistantChat.deleteMany({ owner: id }),
     FriendRequest.deleteMany({ $or: [{ sender: id }, { recipient: id }] }),
     User.updateMany(
       { $or: [{ friends: id }, { blocked: id }] },

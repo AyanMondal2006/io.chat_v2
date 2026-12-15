@@ -44,12 +44,15 @@ test(
     const seen = [];
     let unavailable = false;
     let modelAnswer = "A reviewed draft.";
+    const prompts = [];
     let hostedUnavailable = false;
     const hostedRequests = [];
     const upstream = createServer(async (req, res) => {
       let raw = "";
       for await (const part of req) raw += part;
       const path = new URL(req.url, "http://localhost").pathname;
+      if (path === "/v1/chat/completions")
+        prompts.push(JSON.parse(raw).messages.at(-1).content);
       seen.push(path);
       res.setHeader("content-type", "application/json");
       if (unavailable) {
@@ -62,7 +65,12 @@ test(
         path.includes("/channels/messaging/") ||
         path.includes("/video/call/default/")
       ) {
-        hostedRequests.push({ path, body: JSON.parse(raw || "{}") });
+        hostedRequests.push({
+          path,
+          body: JSON.parse(raw || "{}"),
+          authorization: req.headers.authorization,
+          receivedAt: Math.floor(Date.now() / 1000),
+        });
         const id = path.split("/")[3];
         const state = {
           channel: {
@@ -384,6 +392,90 @@ test(
       },
     );
     await t.test(
+      "assistant history is opt-in, scoped to one account and separate from AI previews",
+      async () => {
+        const path = "/ai/chats";
+        const ask = {
+          action: "assistant",
+          text: "My first question",
+          consent: true,
+        };
+        const params = { method: "POST", token, body: ask };
+        assert.deepEqual((await call(path, { token })).data.items, []);
+        const before = prompts.length;
+        await call(path, {
+          ...params,
+          body: { ...ask, consent: false },
+          status: 403,
+        });
+        const chat = (await call(path, params)).data;
+        assert.equal(chat.title, ask.text);
+        const url = path + "/" + chat._id;
+        const next = {
+          ...ask,
+          chatId: chat._id,
+          turnCount: 1,
+          text: "Next question",
+        };
+        for (const method of ["GET", "DELETE", "PATCH"]) {
+          await call(url, {
+            token: bob.token,
+            method,
+            status: 404,
+            body: method === "PATCH" ? { title: "Overwrite" } : undefined,
+          });
+        }
+        await call(path, {
+          ...params,
+          token: bob.token,
+          body: next,
+          status: 404,
+        });
+        assert.deepEqual(
+          (await call(path, { token: bob.token })).data.items,
+          [],
+        );
+        assert.equal(prompts.length, before + 1);
+        await call(path, { ...params, body: next });
+        assert.equal(prompts.at(-1), next.text);
+        await call(path, {
+          ...params,
+          body: { ...next, includeHistory: true },
+          status: 409,
+        });
+        assert.equal(prompts.length, before + 2);
+        await call(path, {
+          ...params,
+          body: {
+            ...next,
+            turnCount: 2,
+            text: "Continue",
+            includeHistory: true,
+          },
+        });
+        assert.match(prompts.at(-1), /My first question/);
+        assert.match(prompts.at(-1), /A reviewed draft/);
+        const saved = (await call(url, { token })).data;
+        assert.equal(saved.turns.length, 3);
+        assert.equal(saved.turns[2].question, "Continue");
+        await call(url, {
+          token,
+          method: "PATCH",
+          body: { title: "Practice" },
+        });
+        const results = (await call(path + "?q=pract", { token })).data.items;
+        assert.equal(results[0].title, "Practice");
+        assert.equal(results[0].turns, undefined);
+        const other = (await call(path, { ...params, token: bob.token })).data;
+        await call(path + "/" + other._id, {
+          token: bob.token,
+          method: "DELETE",
+          status: 204,
+        });
+        await call(path + "/" + other._id, { token: bob.token, status: 404 });
+      },
+    );
+    await t.test(
       "news takeaways only return selected source sentences and require the news processing flag",
       async () => {
         const params = {
@@ -555,6 +647,16 @@ test(
           const provisioned = hostedRequests.find((r) =>
             r.path.includes("/video/call/"),
           );
+          // Stream rejects tokens issued in the future, even by a few seconds.
+          const providerTime = provisioned.receivedAt - 5;
+          const claims = jwt.verify(
+            provisioned.authorization,
+            process.env.STREAM_API_SECRET,
+            { algorithms: ["HS256"], clockTimestamp: providerTime },
+          );
+          assert.equal(claims.server, true);
+          assert.ok(claims.iat <= providerTime);
+          assert.equal(claims.exp - claims.iat, 120);
           assert.deepEqual(
             provisioned.body.data.members.map((m) => m.user_id).sort(),
             [alice.user._id, bob.user._id].sort(),
@@ -563,12 +665,13 @@ test(
           const offline = (await editCarol("Carol Lee")).data;
           assert.equal(offline.user.fullName, "Carol Lee");
           assert.ok(offline.warning);
-          await call("/chat/conversations/" + bob.user._id, {
+          const failedRoom = await call("/chat/conversations/" + bob.user._id, {
             method: "POST",
             token,
             body: { kind: "call" },
             status: 503,
           });
+          assert.match(failedRoom.data.message, /prepare the video call/);
         } finally {
           hostedUnavailable = false;
           process.env.STREAM_API_KEY = "";
@@ -817,6 +920,12 @@ test(
       assert.equal(rows[0].value.password, undefined);
       assert.equal(rows[0].value._id, alice.user._id);
       assert.ok(rows.some((row) => row.type === "workspace"));
+      assert.ok(
+        rows.some(
+          (row) =>
+            row.type === "assistant-chat" && row.value.title === "Practice",
+        ),
+      );
     });
     await t.test(
       "local-only account closure, cleanup and community succession",
@@ -830,6 +939,12 @@ test(
         await call("/auth/me", { token, status: 401 });
         const { runDeletionBatch } = await import("../src/lib/deletions.js");
         await runDeletionBatch();
+        const { default: AssistantChat } =
+          await import("../src/models/AssistantChat.js");
+        assert.equal(
+          await AssistantChat.exists({ owner: alice.user._id }),
+          null,
+        );
         const { default: User } = await import("../src/models/User.js");
         assert.equal(await User.exists({ _id: alice.user._id }), null);
         assert.equal(

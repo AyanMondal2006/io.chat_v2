@@ -56,8 +56,10 @@ export default function CallPage() {
     const { signal } = controller;
     let sessionToClose;
     async function connect() {
+      let stage = "link";
       try {
         const peer = callPeer(id, userId);
+        stage = "room";
         const room = await api(
           "post",
           "/chat/conversations/" + peer,
@@ -68,8 +70,10 @@ export default function CallPage() {
         );
         if (signal.aborted) return;
         if (room.id !== id) throw new Error("Invalid call ID");
+        stage = "token";
         const { token } = await getStreamToken();
         if (signal.aborted) return;
+        stage = "join";
         const client = new StreamVideoClient({
           apiKey: import.meta.env.VITE_STREAM_API_KEY,
           user: { id: userId, name: fullName, image: profilePic },
@@ -87,14 +91,22 @@ export default function CallPage() {
           reference: id + ":" + Date.now(),
         }).catch(() => {});
         setSession({ id, client, call: sessionToClose.call, attempt });
-      } catch {
-        if (!signal.aborted)
-          setSession({
-            id,
-            attempt,
-            error:
-              "Couldn’t join this call. Check your connection and device permissions.",
-          });
+      } catch (error) {
+        if (signal.aborted) return;
+        const messages = {
+          link: "This call link is invalid for your account.",
+          room: "Couldn’t set up the video call. Please retry.",
+          token: "Couldn’t sign you in to the video service. Please retry.",
+          join: "Couldn’t join the video call. Check your connection and retry.",
+        };
+        let message = messages[stage];
+        if (stage === "room" || stage === "token") {
+          message = error?.response?.data?.message || message;
+        } else if (stage === "join" && error?.name === "NotAllowedError") {
+          message =
+            "Allow camera and microphone access in your browser, then retry.";
+        }
+        setSession({ id, attempt, error: message });
       }
     }
     void connect();
