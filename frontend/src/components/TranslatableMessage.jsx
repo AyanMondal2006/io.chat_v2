@@ -1,7 +1,15 @@
 import { createContext, useContext, useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Bookmark, Forward, Languages, ListPlus, X } from "lucide-react";
+import {
+  Bookmark,
+  CheckSquare,
+  Trash2,
+  Forward,
+  Languages,
+  ListPlus,
+  X,
+} from "lucide-react";
 import {
   ContextMenuButton,
   defaultMessageActionSet,
@@ -19,6 +27,7 @@ import { getUserFriends, translateMessage } from "../lib/api.js";
 import { useSaveEntry } from "../lib/workspace.js";
 import { privacyHint } from "../lib/privacyHints.js";
 import VoiceTools from "./VoiceTools.jsx";
+import { MessageSelection, selectable } from "../lib/messageSelection.js";
 
 const TextTools = createContext(null);
 
@@ -68,13 +77,47 @@ function TextActions() {
   ));
 }
 
+function SelectionAction({ deleting = false }) {
+  const { message } = useMessageContext();
+  const { closeMenu } = useContextMenuContext();
+  const selection = useContext(MessageSelection);
+  if (!selection || !selectable(message)) return null;
+  return (
+    <ContextMenuButton
+      Icon={deleting ? Trash2 : CheckSquare}
+      variant={deleting ? "destructive" : undefined}
+      onClick={() => {
+        closeMenu();
+        if (deleting) selection.askDelete(message);
+        else selection.start(message);
+      }}
+    >
+      {deleting ? "Delete message" : "Select messages"}
+    </ContextMenuButton>
+  );
+}
+
 const actions = [
   { type: "textTools", placement: "dropdown", Component: TextActions },
-  ...defaultMessageActionSet,
+  { type: "selectMessages", placement: "dropdown", Component: SelectionAction },
+  ...defaultMessageActionSet.map((action) =>
+    action.type === "delete"
+      ? {
+          ...action,
+          type: "deleteChoice",
+          Component: () => <SelectionAction deleting />,
+        }
+      : action,
+  ),
 ];
 
 export function ChatMessageActions() {
-  return <MessageActions messageActionSet={actions} />;
+  const { message } = useMessageContext();
+  return (
+    <MessageActions
+      messageActionSet={selectable(message) ? actions : defaultMessageActionSet}
+    />
+  );
 }
 
 function ForwardTo({ text, close }) {
@@ -186,10 +229,15 @@ function ChatMessage({ message, user, target, auto, ...props }) {
 export default function TranslatableMessage(props) {
   const { message } = useMessageContext();
   const { authUser } = useAuthUser();
+  const selection = useContext(MessageSelection);
+  if (message.deleted_for_me) return null;
+  const selecting = selection?.selected && selectable(message);
+  const checked =
+    selecting && selection.selected.some((item) => item.id === message.id);
   const target = authUser.preferences?.language || "hi";
   const auto =
     !!authUser.preferences?.autoTranslate && message.user?.id !== authUser._id;
-  return (
+  const bubble = (
     <ChatMessage
       {...props}
       key={JSON.stringify([message.id, message.text, target, auto])}
@@ -198,5 +246,29 @@ export default function TranslatableMessage(props) {
       target={target}
       auto={auto}
     />
+  );
+  if (!selecting) return bubble;
+  return (
+    <div
+      className={`relative w-full rounded-xl py-1 pl-9 ${checked ? "bg-primary/20" : "hover:bg-primary/10"}`}
+    >
+      <div inert>{bubble}</div>
+      <button
+        className="absolute inset-0 z-10 flex w-full items-center pl-1"
+        role="checkbox"
+        aria-checked={checked}
+        aria-label={
+          "Select " +
+          (message.text || message.attachments?.[0]?.title || "attachment")
+        }
+        onClick={() => selection.toggle(message)}
+      >
+        <span
+            className={`grid size-5 place-items-center rounded border-2 ${checked ? "border-primary bg-primary text-primary-content" : "border-base-content/50 bg-base-100/90"}`}
+        >
+          {checked && <CheckSquare size={16} />}
+        </span>
+      </button>
+    </div>
   );
 }

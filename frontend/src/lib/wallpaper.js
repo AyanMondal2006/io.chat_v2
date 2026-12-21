@@ -30,10 +30,26 @@ export function loadWallpaper(userId) {
   return defaultWallpaper;
 }
 
-export function wallpaperStyle({ name, pattern, dim, color, photo }) {
+export function photoPosition(value) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 50;
+}
+
+export function wallpaperStyle({
+  name,
+  pattern,
+  dim,
+  color,
+  photo,
+  fit,
+  x,
+  y,
+}) {
+  const position =
+    fit === "contain" ? "center" : `${photoPosition(x)}% ${photoPosition(y)}%`;
+  const size = fit === "contain" ? "contain" : "cover";
   const base =
     name === "Photo"
-      ? 'url("' + photo + '") center / cover no-repeat'
+      ? `url("${photo}") ${position} / ${size} no-repeat var(--chat-canvas)`
       : name === "Color"
         ? color
         : backgrounds[name];

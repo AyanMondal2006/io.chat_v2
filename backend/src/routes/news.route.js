@@ -10,6 +10,7 @@ router.get("/", protectRoute, limitRequests(20), async (req, res) => {
     country = "",
     q = "",
     page = "1",
+    fresh = "0",
   } = req.query;
   if (
     ![...topics, "following", "general"].includes(category) ||
@@ -17,13 +18,14 @@ router.get("/", protectRoute, limitRequests(20), async (req, res) => {
     (country && !/^[a-z]{2}$/.test(country)) ||
     typeof q !== "string" ||
     q.length > 100 ||
+    !["0", "1"].includes(fresh) ||
     !/^([1-9]\d?|100)$/.test(page)
   )
     return res.status(400).json({ message: "Invalid news filters." });
   try {
     res.json(
       await newsFeed(
-        { category, country, q, page: Number(page) },
+        { category, country, q, page: Number(page), fresh: fresh === "1" },
         req.user.preferences?.interests || [],
       ),
     );

@@ -12,8 +12,11 @@ import {
   sendFriendRequest,
 } from "../lib/api";
 import {
+  BookOpenIcon,
   CheckCircleIcon,
   MapPinIcon,
+  MessageCircleIcon,
+  NewspaperIcon,
   UserPlusIcon,
   UsersIcon,
   SearchIcon,
@@ -22,6 +25,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { Link } from "react-router";
+import useAuthUser from "../hooks/useAuthUser.js";
 import { api } from "../lib/workspace.js";
 import { LANGUAGES } from "../constants/index.js";
 import { useDeferredValue } from "react";
@@ -32,6 +36,7 @@ import { capitialize } from "../lib/utils.js";
 
 const HomePage = () => {
   const queryClient = useQueryClient();
+  const { authUser } = useAuthUser();
 
   const [searchTerm, setSearchTerm] = useState("");
   const [nativeFilter, setNativeFilter] = useState("all");
@@ -124,7 +129,84 @@ const HomePage = () => {
 
   return (
     <main className="min-h-full px-4 py-6 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-7xl space-y-12">
+      <div className="mx-auto max-w-7xl space-y-10">
+        {/* WORKSPACE QUICK LAUNCH */}
+        <section className="rounded-3xl border border-base-300 bg-gradient-to-br from-primary/10 via-base-100 to-base-200/70 p-5 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+                Welcome back{authUser?.fullName ? `, ${authUser.fullName.split(" ")[0]}` : ""}
+              </p>
+              <p className="mt-1 text-sm text-base-content/75">
+                Jump into a live conversation, practice with your AI tutor, or
+                discover new partners below.
+              </p>
+            </div>
+            {(authUser?.nativeLanguage || authUser?.learningLanguage) && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {authUser.nativeLanguage && (
+                  <span className="badge badge-outline gap-1.5 px-3 py-3">
+                    {getLanguageFlag(authUser.nativeLanguage)}
+                    Native: {capitialize(authUser.nativeLanguage)}
+                  </span>
+                )}
+                {authUser.learningLanguage && (
+                  <span className="badge badge-primary badge-outline gap-1.5 px-3 py-3">
+                    {getLanguageFlag(authUser.learningLanguage)}
+                    Learning: {capitialize(authUser.learningLanguage)}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              {
+                to: "/chat",
+                title: "Messages",
+                sub: "Translate & write",
+                Icon: MessageCircleIcon,
+              },
+              {
+                to: "/assistant",
+                title: "AI Assistant",
+                sub: "Tutor & summaries",
+                Icon: SparklesIcon,
+              },
+              {
+                to: "/studio",
+                title: "Language Studio",
+                sub: "Vocab & progress",
+                Icon: BookOpenIcon,
+              },
+              {
+                to: "/news",
+                title: "News Feed",
+                sub: "Headlines & briefs",
+                Icon: NewspaperIcon,
+              },
+            ].map(({ to, title, sub, Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                className="group flex items-center gap-3 rounded-2xl border border-base-300/80 bg-base-100/90 p-3.5 transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-content">
+                  <Icon className="size-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">
+                    {title}
+                  </span>
+                  <span className="block truncate text-xs text-base-content/60">
+                    {sub}
+                  </span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+
         {/* FRIENDS SECTION */}
         <section>
           <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">

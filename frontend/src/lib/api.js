@@ -62,7 +62,7 @@ export async function acceptFriendRequest(requestId) {
 }
 
 export async function getStreamToken() {
-  const response = await axiosInstance.get("/chat/token");
+  const response = await axiosInstance.get("/chat/token", { timeout: 20_000 });
   return response.data;
 }
 

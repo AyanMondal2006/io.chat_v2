@@ -26,16 +26,16 @@ export async function getRecommendedUsers(req, res) {
 
 export async function getMyFriends(req, res) {
   try {
-    const user = await User.findById(req.user.id)
-      .select("friends")
-      .populate({
-        path: "friends",
-        select: "fullName username profilePic nativeLanguage learningLanguage",
-        match: {
-          blocked: { $ne: req.user._id },
-          _id: { $nin: req.user.blocked || [] },
-        },
-      });
+    const user = await req.user.populate({
+      path: "friends",
+      select: "fullName username profilePic nativeLanguage learningLanguage",
+      match: {
+        friends: req.user._id,
+        blocked: { $ne: req.user._id },
+        deletionRequested: { $ne: true },
+        _id: { $nin: req.user.blocked || [] },
+      },
+    });
 
     res.status(200).json(user.friends);
   } catch (error) {

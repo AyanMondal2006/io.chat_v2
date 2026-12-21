@@ -1,3 +1,4 @@
+import { review } from "../../backend/src/services/grammar.js";
 import { StreamChat } from "stream-chat";
 
 export async function simulateConversation(page) {
@@ -13,6 +14,7 @@ export async function simulateConversation(page) {
   const peer = {
     id: "test-b",
     name: "Language Partner",
+    image: "/favicon.svg",
     role: "user",
     online: true,
   };
@@ -70,33 +72,22 @@ export async function simulateConversation(page) {
     reaction_counts: {},
     reply_count: 0,
   };
+  const failDeleteOnce = new Set();
+  const deletions = [];
+  const history = [];
   const sent = [];
   const reactions = [];
   const sockets = new Set();
   const token = new StreamChat("local").devToken(actor.id);
-  await page.route("**/api/chat/token", (r) => r.fulfill({ json: { token } }));
+  await page.route("**/api/chat/token", (r) =>
+    r.fulfill({ json: { token, apiKey: "fixture-public-key" } }),
+  );
   await page.route("**/api/chat/conversations/*", (r) =>
     r.fulfill({ json: { id } }),
   );
   await page.route("**/api/chat/correct", async (r) => {
     const { text } = r.request().postDataJSON();
-    await r.fulfill({
-      json: {
-        originalText: text,
-        correctedText: text.replace("teh", "the"),
-        hasCorrections: true,
-        provider: "Local test service",
-        issues: [
-          {
-            offset: 0,
-            length: 3,
-            originalText: "teh",
-            message: "Check spelling.",
-            suggestions: ["the"],
-          },
-        ],
-      },
-    });
+    await r.fulfill({ json: review(text, [], "Local test service") });
   });
   await page.routeWebSocket(/stream-io-api\.com/, (ws) => {
     sockets.add(ws);
@@ -120,7 +111,25 @@ export async function simulateConversation(page) {
     const url = new URL(r.request().url()),
       path = url.pathname;
     let data = {};
-    if (path === "/channels")
+    if (path.startsWith("/messages/") && r.request().method() === "DELETE") {
+      const message = [received, ...sent].find(
+        (row) => row.id === path.split("/").pop(),
+      );
+      const forMe = url.searchParams.get("delete_for_me") === "true";
+      deletions.push({ id: message.id, forMe });
+      if (failDeleteOnce.delete(message.id)) {
+        return r.fulfill({
+          status: 403,
+          json: { code: 17, message: "Fixture failure" },
+        });
+      }
+      data = { message: { ...message, type: "deleted", deleted_at: now } };
+    } else if (path.endsWith("/hide") || path.endsWith("/show")) {
+      history.push({
+        action: path.split("/").pop(),
+        ...r.request().postDataJSON(),
+      });
+    } else if (path === "/channels")
       data = { channels: [{ channel, messages: [sent.at(-1) || received] }] };
     else if (path.endsWith("/query"))
       data = {
@@ -188,6 +197,9 @@ export async function simulateConversation(page) {
   });
   return {
     sent,
+    history,
+    failDeleteOnce,
+    deletions,
     reactions,
     broadcast(event) {
       for (const ws of sockets)

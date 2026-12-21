@@ -3,8 +3,8 @@ import { generateStreamToken } from "../lib/stream.js";
 export async function getStreamToken(req, res) {
   try {
     const token = generateStreamToken(req.user.id);
-    // this token we need because this is communicate with realtime
-    res.status(200).json({ token });
+    // Pair the token with the public app key even if the frontend build is stale.
+    res.status(200).json({ token, apiKey: process.env.STREAM_API_KEY });
   } catch (error) {
     console.log("Error in getStreamToken controller", error.message);
     res

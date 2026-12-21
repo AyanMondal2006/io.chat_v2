@@ -5,6 +5,7 @@ const useAuthUser = () => {
   const authUserQuery = useQuery({
     queryKey: ["authUser"],
     queryFn: getAuthUser,
+    staleTime: 30_000,
     retry: false,
   });
 

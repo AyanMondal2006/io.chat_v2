@@ -71,6 +71,7 @@
 }
 
 .chat-room {
+  --selection-height: calc(4rem + env(safe-area-inset-bottom));
   position: relative;
   isolation: isolate;
   container-type: inline-size;
@@ -78,17 +79,68 @@
   background: var(--chat-canvas);
 }
 .chat-room::before,
+.chat-surface[data-photo="true"]::before,
 .wallpaper-preview::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
+  pointer-events: none;
   background: var(--chat-ink);
   mask: url("/chat-pattern.svg") repeat;
   opacity: var(--chat-pattern, 0.055);
 }
+.chat-surface {
+  @apply relative flex min-h-0 flex-1 flex-col focus-visible:outline-primary;
+  outline-offset: -2px;
+}
+.chat-surface[data-photo="true"] {
+  isolation: isolate;
+}
+.chat-surface-menu {
+  @apply absolute z-30 rounded-2xl border border-base-content/10 bg-base-100 p-1 text-sm font-medium text-base-content shadow-xl;
+  width: min(12rem, calc(100% - 1rem));
+  max-height: calc(100% - 1rem);
+  overflow-y: auto;
+}
+.chat-surface-menu > button {
+  @apply flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left hover:bg-base-content/10 focus-visible:bg-base-content/10 focus-visible:outline-none;
+}
+.chat-selection-bar {
+  @apply absolute inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-base-300 bg-base-100 px-3 text-sm text-base-content;
+  height: var(--selection-height);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.chat-selection-bar button:disabled {
+  @apply bg-transparent text-base-content/35;
+}
+.chat-room:has(.chat-selection-bar) .str-chat__container {
+  padding-bottom: var(--selection-height);
+}
+.chat-room:has(.chat-selection-bar)
+  :is(.chat-assist, .chat-input, .str-chat__message-options) {
+  display: none;
+}
+:root:has(.chat-header .modal[open]) {
+  scrollbar-gutter: auto;
+}
 .wallpaper-preview {
   @apply relative isolate flex flex-col gap-2 overflow-hidden rounded-2xl p-4 text-sm;
+}
+.wallpaper-photo {
+  @apply mx-auto select-none p-0 ring-1 ring-base-content/15;
+  aspect-ratio: var(--aspect, 1.5);
+  width: min(100%, calc(min(29dvh, 16rem) * var(--aspect, 1.5)));
+}
+.wallpaper-photo[tabindex] {
+  touch-action: none;
+  cursor: grab;
+}
+.wallpaper-photo[tabindex]:active {
+  cursor: grabbing;
+}
+.wallpaper-photo + div button[aria-pressed="true"] {
+  @apply border-primary bg-primary text-primary-content;
 }
 .wallpaper-preview > span {
   @apply w-fit rounded-2xl rounded-bl-sm px-3 py-2 shadow;
@@ -164,7 +216,8 @@
     var(--chat-ink)
   );
 }
-.chat-room .str-chat__virtual-list {
+.chat-room .str-chat__virtual-list,
+.chat-room .str-chat__empty-channel {
   min-height: 0;
   background: transparent;
 }

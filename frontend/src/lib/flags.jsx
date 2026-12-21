@@ -13,6 +13,9 @@ export function getLanguageFlag(language) {
         alt={`${langLower} flag`}
         className="inline-block h-3 w-4 rounded-sm object-cover"
         loading="lazy"
+        onError={(e) => {
+          e.currentTarget.style.display = "none";
+        }}
       />
     );
   }

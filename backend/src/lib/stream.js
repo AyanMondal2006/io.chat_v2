@@ -11,6 +11,7 @@ export function streamClient() {
   }
   return StreamChat.getInstance(STREAM_API_KEY, STREAM_API_SECRET, {
     timeout: 8000,
+    disableCache: true,
     baseURL: process.env.STREAM_CHAT_BASE_URL,
   });
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import {
+  ArrowLeft,
   ArrowRight,
   Eye,
   EyeOff,
@@ -10,6 +11,7 @@ import {
   UserRound,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo.jsx";
+import ThemeSelector from "./ThemeSelector.jsx";
 import "./auth.css";
 
 export default function AuthForm({ signup = false, pending, error, onSubmit }) {
@@ -62,9 +64,21 @@ export default function AuthForm({ signup = false, pending, error, onSubmit }) {
     <main className="auth-page">
       <div className="auth-wrap">
         <section className="auth-form-pane" aria-labelledby="auth-heading">
-          <header className="auth-brand">
-            <BrandLogo withLink={false} />
-          </header>
+          <div className="flex items-center justify-between gap-2">
+            <header className="auth-brand">
+              <BrandLogo to="/" />
+            </header>
+            <div className="flex items-center gap-1">
+              <Link
+                to="/"
+                className="btn btn-ghost btn-xs gap-1 rounded-full text-base-content/70"
+              >
+                <ArrowLeft size={13} />
+                Overview
+              </Link>
+              <ThemeSelector />
+            </div>
+          </div>
           <div className="auth-form-body">
             <h1 id="auth-heading">
               {signup ? "Create your account" : "Welcome back."}

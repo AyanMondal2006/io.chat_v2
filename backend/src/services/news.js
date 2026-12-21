@@ -1,3 +1,5 @@
+import { configuredProviders } from "./newsProviders.js";
+
 const named = [
   "technology",
   "business",
@@ -17,25 +19,16 @@ const searched = {
   politics: "politics",
 };
 export const topics = [...named, ...Object.keys(searched)];
-const cache = new Map();
-function safeUrl(value) {
-  try {
-    const u = new URL(value);
-    return ["https:", "http:"].includes(u.protocol) ? u.href : null;
-  } catch {
-    return null;
-  }
+
+const minute = 60_000;
+const cacheTime = 5 * minute;
+const staleTime = 6 * 60 * minute;
+
+function failure(status, message) {
+  return Object.assign(new Error(message), { status });
 }
-export async function newsFeed({ category, country, q, page }, interests) {
-  if (
-    !process.env.GNEWS_API_KEY ||
-    (process.env.NODE_ENV === "production" &&
-      process.env.NEWS_PRODUCTION_ENABLED !== "true")
-  )
-    throw Object.assign(
-      new Error("News is unavailable until a provider is configured."),
-      { status: 503 },
-    );
+
+function filters({ category, q, country }, interests, env) {
   const selected =
     category === "following"
       ? interests
@@ -47,76 +40,211 @@ export async function newsFeed({ category, country, q, page }, interests) {
   const query = [!direct && words ? "(" + words + ")" : "", q]
     .filter(Boolean)
     .join(" AND ");
-  const endpoint = direct || !query ? "top-headlines" : "search";
-  const url = new URL(
-    (process.env.GNEWS_BASE_URL || "https://gnews.io/api/v4").replace(
-      /\/+$/,
-      "",
-    ) +
-      "/" +
-      endpoint,
-  );
-  const params = new URLSearchParams({
-    lang: "en",
-    page: String(page),
-    max: "10",
-    nullable: "image,description,content",
-  });
-  if (direct) params.set("category", selected[0]);
-  if (country) params.set("country", country);
-  if (query) params.set("q", query);
   if (query.length > 200)
-    throw Object.assign(
-      new Error("Narrow the search or select fewer topics."),
-      { status: 400 },
-    );
-  const key = endpoint + "?" + params;
-  const cached = cache.get(key);
-  if (cached?.until > Date.now()) return cached.result;
-  params.set("apikey", process.env.GNEWS_API_KEY);
-  url.search = params;
-  const result = (async () => {
-    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!response.ok)
-      throw Object.assign(
-        new Error(
-          response.status === 429
-            ? "News provider quota reached."
-            : "News provider is unavailable.",
-        ),
-        { status: response.status === 429 ? 429 : 502 },
-      );
-    const data = await response.json();
-    if (!Array.isArray(data.articles)) throw new Error("Invalid news response");
-    const articles = data.articles
-      .filter(
-        (a) =>
-          typeof a?.title === "string" &&
-          a.source?.name &&
-          safeUrl(a.url) &&
-          Number.isFinite(Date.parse(a.publishedAt)),
-      )
-      .map((a) => ({
-        title: a.title,
-        description: typeof a.description === "string" ? a.description : "",
-        source: a.source.name,
-        url: safeUrl(a.url),
-        image:
-          process.env.NEWS_IMAGES_ENABLED === "true" ? safeUrl(a.image) : null,
-        publishedAt: a.publishedAt,
-      }));
-    return {
-      articles,
-      fetchedAt: new Date().toISOString(),
-      page,
-      hasMore: page < 100 && page * 10 < Number(data.totalArticles),
-      aiAllowed: process.env.NEWS_AI_ENABLED === "true",
-    };
-  })().catch((error) => {
-    cache.delete(key);
-    throw error;
-  });
-  if (cache.size >= 256) cache.delete(cache.keys().next().value);
-  cache.set(key, { until: Date.now() + 300000, result });
-  return result;
+    throw failure(400, "Narrow the search or select fewer topics.");
+  return {
+    category: direct ? selected[0] : "",
+    country,
+    query,
+    images: env.NEWS_IMAGES_ENABLED === "true",
+    aiAllowed: env.NEWS_AI_ENABLED === "true",
+  };
 }
+
+function safeUrl(value) {
+  try {
+    const url = new URL(value);
+    if (
+      !["https:", "http:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function normalize(rows, images) {
+  const articles = [];
+  const seen = new Set();
+  for (const row of rows) {
+    const url = safeUrl(row.url);
+    const title = typeof row.title === "string" && row.title.trim();
+    const source = typeof row.source === "string" && row.source.trim();
+    if (
+      !url ||
+      !title ||
+      title === "[Removed]" ||
+      !source ||
+      typeof row.publishedAt !== "string" ||
+      !Number.isFinite(Date.parse(row.publishedAt))
+    )
+      continue;
+    const identity = new URL(url);
+    identity.hash = "";
+    for (const name of [...identity.searchParams.keys()])
+      if (/^(utm_|fbclid$|gclid$)/i.test(name))
+        identity.searchParams.delete(name);
+    if (seen.has(identity.href)) continue;
+    seen.add(identity.href);
+    articles.push({
+      title,
+      description: typeof row.description === "string" ? row.description : "",
+      source,
+      url,
+      image: images ? safeUrl(row.image) : null,
+      publishedAt: row.publishedAt,
+    });
+    if (articles.length === 10) break;
+  }
+  if (rows.length && !articles.length) throw new Error("Invalid news articles");
+  return articles;
+}
+
+function retryTime(provider, response, data, now) {
+  const dailyLimit =
+    provider.name === "GNews" &&
+    response.status === 403 &&
+    /quota|daily limit/i.test(JSON.stringify(data));
+  if (
+    !dailyLimit &&
+    response.status !== 429 &&
+    !["rateLimited", "apiKeyExhausted"].includes(data?.code)
+  )
+    return null;
+  const value = response.headers.get("retry-after");
+  if (value) {
+    const timestamp = /^\d+$/.test(value)
+      ? now + Number(value) * 1000
+      : Date.parse(value);
+    if (Number.isFinite(timestamp) && timestamp > now) return timestamp;
+  }
+  if (provider.name === "GNews") {
+    // GNews distinguishes short rate limits from daily quota exhaustion.
+    if (dailyLimit) {
+      const midnight = new Date(now);
+      return midnight.setUTCHours(24, 0, 0, 0);
+    }
+    if (response.status === 429) return now + 1000;
+  }
+  return now + 15 * minute;
+}
+
+export function createNewsFeed({
+  env = process.env,
+  fetchImpl = fetch,
+  now = Date.now,
+} = {}) {
+  const cache = new Map();
+  const pending = new Map();
+  const limitedUntil = new Map();
+
+  async function load(providers, options, token, key, cached) {
+    const { page, images, aiAllowed } = options;
+    let quota = false;
+    for (const provider of providers) {
+      if (provider.sequential && page > 1 && !token) continue;
+      if (limitedUntil.get(provider.name) > now()) {
+        quota = true;
+        continue;
+      }
+      try {
+        const { url, headers } = provider.request(options, token, env);
+        const response = await fetchImpl(url, {
+          headers,
+          signal: AbortSignal.timeout(8000),
+          redirect: "error",
+        });
+        const data = await response.json().catch(() => null);
+        const retryAt = retryTime(provider, response, data, now());
+        if (retryAt !== null) {
+          quota = true;
+          limitedUntil.set(provider.name, retryAt);
+          continue;
+        }
+        if (!response.ok || !data) continue;
+        const { articles: rows, total, next } = provider.parse(data);
+        const articles = normalize(rows, images);
+        const available = Math.ceil(Number(total) / 10) || page;
+        const totalPages = Math.min(
+          100,
+          provider.sequential
+            ? next
+              ? Math.max(available, page + 1)
+              : page
+            : available,
+        );
+        const timestamp = now();
+        const result = {
+          articles,
+          provider: provider.name,
+          sequential: !!provider.sequential,
+          fetchedAt: new Date(timestamp).toISOString(),
+          page,
+          totalPages,
+          hasMore: page < totalPages,
+          aiAllowed,
+        };
+        if (!cache.has(key) && cache.size >= 256)
+          cache.delete(cache.keys().next().value);
+        // Keep NewsData's opaque continuation token server-side, scoped to this filter and page.
+        cache.set(key, { result, timestamp, next, token });
+        return result;
+      } catch {
+        // A timeout or malformed response must not expose a provider URL or API key.
+      }
+    }
+    if (cached && now() - cached.timestamp < staleTime)
+      return { ...cached.result, stale: true };
+    if (quota)
+      throw failure(
+        429,
+        "News provider quota reached. Please try again later.",
+      );
+    if (
+      page > 1 &&
+      !token &&
+      providers.every((provider) => provider.sequential)
+    )
+      throw failure(409, "News pagination expired. Return to the first page.");
+    throw failure(
+      502,
+      "News providers are unavailable. Please try again later.",
+    );
+  }
+
+  return async function newsFeed(request, interests = []) {
+    const providers = configuredProviders(env);
+    if (!providers.length)
+      throw failure(503, "News is unavailable until a provider is configured.");
+    const options = filters(request, interests, env);
+    const { page, fresh } = request;
+    const keyFor = (number) => JSON.stringify([options, number]);
+    const key = keyFor(page);
+    if (pending.has(key)) return pending.get(key);
+    const cached = cache.get(key);
+    const previous = cache.get(keyFor(page - 1));
+    const token =
+      previous && now() - previous.timestamp < staleTime
+        ? previous.next
+        : undefined;
+    if (
+      !fresh &&
+      cached &&
+      cached.token === token &&
+      now() - cached.timestamp < cacheTime
+    )
+      return cached.result;
+    const result = load(providers, { ...options, page }, token, key, cached);
+    pending.set(key, result);
+    try {
+      return await result;
+    } finally {
+      pending.delete(key);
+    }
+  };
+}
+
+export const newsFeed = createNewsFeed();

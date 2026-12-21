@@ -28,7 +28,12 @@ router.post(
         .json({ message: "This conversation requires a mutual friendship." });
     try {
       res.json({ id: await provision(req.user, peer, kind) });
-    } catch {
+    } catch (error) {
+      console.error("Conversation setup failed", {
+        kind,
+        status: error.response?.status ?? error.status,
+        code: error.code,
+      });
       res.status(503).json({
         message:
           kind === "call"

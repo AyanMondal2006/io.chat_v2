@@ -12,6 +12,7 @@ import useAuthUser from "../hooks/useAuthUser.js";
 import {
   channelId,
   useChatPreviews,
+  useChatRoom,
   useChatSession,
 } from "../hooks/useChatSession.js";
 import { getUserFriends } from "../lib/api.js";
@@ -49,7 +50,7 @@ function readFavorites(key) {
   }
 }
 
-function ChatList({ navigation, session, user, friends, selected }) {
+function ChatList({ navigation, previews, user, friends, selected }) {
   const [term, setTerm] = useState("");
   const [filter, setFilter] = useState("All");
   const [picking, setPicking] = useState(false);
@@ -63,11 +64,7 @@ function ChatList({ navigation, session, user, friends, selected }) {
     refetchInterval: user.preferences?.lowBandwidth ? false : 60000,
     retry: false,
   });
-  const previews = useChatPreviews(
-    session.client,
-    user._id,
-    user.preferences?.lowBandwidth ? null : friends.data,
-  );
+
   const unreadById = new Map(
     counts.data?.channels?.map((c) => [c.id, c.unread]),
   );
@@ -84,7 +81,8 @@ function ChatList({ navigation, session, user, friends, selected }) {
   const unreadChats = list.filter((row) => row.unread > 0).length;
   const rows = list
     .filter(
-      ({ friend, unread, favorite }) =>
+      ({ friend, unread, favorite, last }) =>
+        (picking || !last?.hidden) &&
         (picking ||
           filter === "All" ||
           (filter === "Unread" ? unread : favorite)) &&
@@ -314,16 +312,24 @@ export default function ChatDashboardPage({ navigation }) {
   const { id } = useParams();
   const { authUser } = useAuthUser();
   const [wallpaper, setWallpaper] = useState(() => loadWallpaper(authUser._id));
+  const photo = wallpaper.name === "Photo" ? wallpaper : null;
   const friends = useQuery({ queryKey: ["friends"], queryFn: getUserFriends });
+  const room = useChatRoom(authUser._id, id);
   const session = useChatSession(
     authUser,
     !!id || (!!friends.data?.length && !authUser.preferences?.lowBandwidth),
+  );
+  const { previews, onHistoryChange, onDeleted } = useChatPreviews(
+    session.client,
+    authUser._id,
+    friends.data,
+    authUser.preferences?.lowBandwidth,
   );
   return (
     <div className="chat-workspace" data-open={!!id}>
       <ChatList
         navigation={navigation}
-        session={session}
+        previews={previews}
         user={authUser}
         friends={friends}
         selected={id}
@@ -331,14 +337,18 @@ export default function ChatDashboardPage({ navigation }) {
       <section
         className="chat-room"
         aria-label="Conversation"
-        style={id ? wallpaperStyle(wallpaper) : undefined}
+        style={id && !photo ? wallpaperStyle(wallpaper) : undefined}
       >
         {id ? (
           <Suspense fallback={<ChatLoader />}>
             <ChatPage
               key={id}
               targetUserId={id}
+              room={room}
+              photo={photo}
               session={session}
+              onHistoryChange={onHistoryChange}
+              onDeleted={onDeleted}
               wallpaperControl={
                 <ChatWallpaper
                   userId={authUser._id}

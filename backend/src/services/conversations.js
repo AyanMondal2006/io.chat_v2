@@ -13,24 +13,48 @@ export async function friendship(user, peerId) {
     _id: peerId,
     friends: user._id,
     blocked: { $ne: user._id },
+    deletionRequested: { $ne: true },
   }).select("fullName profilePic");
 }
+
+// Only reuse provider setup. The route checks both users' access on every open.
+const prepared = new Map();
+async function prepareChat(client, id, profiles, creator) {
+  const version = JSON.stringify(profiles);
+  const cached = prepared.get(id);
+  if (cached?.version === version && cached.expires > Date.now())
+    return cached.ready;
+
+  const ready = client.upsertUsers(profiles).then(async () => {
+    await client
+      .channel("messaging", id, {
+        created_by_id: creator,
+        members: profiles.map((p) => p.id),
+      })
+      .create();
+  });
+  prepared.delete(id);
+  if (prepared.size >= 1000) prepared.delete(prepared.keys().next().value);
+  prepared.set(id, { version, ready, expires: Date.now() + 300_000 });
+  try {
+    await ready;
+  } catch (error) {
+    if (prepared.get(id)?.ready === ready) prepared.delete(id);
+    throw error;
+  }
+}
+
 export async function provision(user, peer, kind) {
-  const ids = [user.id, peer.id].sort();
+  const profiles = [user, peer]
+    .map((p) => ({ id: p.id, name: p.fullName, image: p.profilePic || "" }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const ids = profiles.map((p) => p.id);
   const id = ids.join("-");
   const client = streamClient();
-  await client.upsertUsers(
-    [user, peer].map((p) => ({
-      id: p.id,
-      name: p.fullName,
-      image: p.profilePic || "",
-    })),
-  );
   if (kind === "chat") {
-    await client
-      .channel("messaging", id, { created_by_id: user.id, members: ids })
-      .create();
+    await prepareChat(client, id, profiles, user.id);
   } else {
+    await client.upsertUsers(profiles);
     const base =
       process.env.STREAM_VIDEO_BASE_URL ||
       "https://video.stream-io-api.com/api/v2";

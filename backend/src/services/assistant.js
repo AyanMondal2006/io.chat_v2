@@ -8,7 +8,7 @@ export const instructions = {
   assistant:
     "Answer the user's question helpfully. Be clear about uncertainty.",
   grammar:
-    "Correct English grammar, spelling and punctuation. Preserve intent. Return only the revised draft.",
+    "Correct English grammar, spelling and punctuation in context. Make minimal edits. Preserve meaning, tone, names, technical terms, URLs, code, emojis and line breaks. Resolve agreement using the whole sentence. Return correct text unchanged. Return only the revised draft.",
   clarity: "Improve clarity without changing meaning. Return only the draft.",
   professional:
     "Rewrite professionally. Preserve the facts. Return only the draft.",

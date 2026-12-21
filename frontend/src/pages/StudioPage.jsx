@@ -1,9 +1,18 @@
 import { useState } from "react";
+import {
+  BookOpen,
+  CheckCircle2,
+  Dumbbell,
+  History,
+  MessageSquare,
+  Sparkles,
+} from "lucide-react";
 import LearningProgress from "../components/LearningProgress.jsx";
 import Section from "../components/Section.jsx";
 import EntryList from "../components/EntryList.jsx";
 import AIReview from "../components/AIReview.jsx";
 import { useSaveEntry } from "../lib/workspace.js";
+
 const words = [
   ["clarify", "To make an idea easier to understand."],
   ["concise", "Brief and clear."],
@@ -13,21 +22,44 @@ const words = [
   ["reschedule", "To arrange a new time."],
   ["suggest", "To offer an idea for someone to consider."],
 ];
+
+const tabs = [
+  ["vocabulary", "Vocabulary notebook", BookOpen],
+  ["grammar", "Grammar history", History],
+  ["exercise", "Exercises", Dumbbell],
+  ["practice", "Conversation practice", MessageSquare],
+];
+
 export default function StudioPage() {
-  const [tab, setTab] = useState("vocabulary"),
-    [text, setText] = useState("");
+  const [tab, setTab] = useState("vocabulary");
+  const [text, setText] = useState("");
   const save = useSaveEntry();
   const word = words[new Date().getDay()];
+
   return (
-    <Section title="Language Studio">
+    <Section
+      eyebrow="Private learning workspace"
+      title="Language Studio"
+      subtitle="Build your personal vocabulary notebook, review accepted grammar fixes, and generate targeted AI practice."
+    >
       <LearningProgress />
-      <div className="panel space-y-2">
-        <h2 className="text-sm font-semibold">Word of the day</h2>
-        <p>
-          <strong>{word[0]}</strong> · {word[1]}
-        </p>
+
+      {/* Word of the Day Hero Card */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/10 via-base-100 to-base-200/60 p-5 shadow-sm">
+        <div className="space-y-1">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
+            <Sparkles size={13} />
+            Word of the day
+          </span>
+          <p className="text-lg">
+            <strong className="text-xl font-bold capitalize tracking-tight">
+              {word[0]}
+            </strong>{" "}
+            <span className="text-base-content/75">— {word[1]}</span>
+          </p>
+        </div>
         <button
-          className="btn btn-sm"
+          className="btn btn-primary btn-sm rounded-full"
           disabled={save.isPending}
           onClick={() =>
             save.mutate({
@@ -37,42 +69,52 @@ export default function StudioPage() {
             })
           }
         >
+          <CheckCircle2 size={15} />
           Save word
         </button>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {Object.entries({
-          vocabulary: "Vocabulary notebook",
-          grammar: "Grammar history",
-          exercise: "Exercises",
-          practice: "Conversation practice",
-        }).map(([k, label]) => (
+
+      {/* Studio Tabs */}
+      <div className="flex flex-wrap gap-2" role="tablist">
+        {tabs.map(([k, label, Icon]) => (
           <button
             key={k}
+            role="tab"
+            aria-selected={tab === k}
             aria-pressed={tab === k}
-            className={`btn btn-sm ${tab === k ? "btn-primary" : ""}`}
+            className={`btn btn-sm rounded-full ${
+              tab === k ? "btn-primary shadow-sm" : "btn-ghost border border-base-300"
+            }`}
             onClick={() => setTab(k)}
           >
+            <Icon size={15} />
             {label}
           </button>
         ))}
       </div>
+
       {tab !== "grammar" && (
-        <div className="panel space-y-3">
+        <div className="panel space-y-4">
           <label className="field">
             {tab === "vocabulary"
               ? "Word and meaning"
               : "Practice topic or recent mistake"}
             <textarea
               maxLength={4000}
-              className="textarea textarea-bordered"
+              rows={3}
+              placeholder={
+                tab === "vocabulary"
+                  ? "e.g. nuance — a subtle difference in meaning or expression"
+                  : "Enter a topic, sentence, or grammar point you want to practice..."
+              }
+              className="textarea textarea-bordered rounded-xl"
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
           </label>
           {tab === "vocabulary" ? (
             <button
-              className="btn btn-primary"
+              className="btn btn-primary rounded-xl"
               disabled={!text.trim() || save.isPending}
               onClick={() =>
                 save.mutate(
@@ -102,6 +144,7 @@ export default function StudioPage() {
           )}
         </div>
       )}
+
       {["grammar", "vocabulary"].includes(tab) && (
         <EntryList
           kind={tab}

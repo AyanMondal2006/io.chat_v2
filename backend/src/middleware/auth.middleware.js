@@ -16,15 +16,20 @@ export const protectRoute = async (req, res, next) => {
       algorithms: ["HS256"],
     });
 
-    if (!decoded?.userId || !(await active(token, decoded))) {
+    if (!decoded?.userId) {
       return res.status(401).json({ message: "Unauthorized - Invalid token" });
     }
 
-    const user = await User.findOne({
-      _id: decoded.userId,
-      deletionRequested: { $ne: true },
-    }).select("-password");
-
+    const [valid, user] = await Promise.all([
+      active(token, decoded),
+      User.findOne({
+        _id: decoded.userId,
+        deletionRequested: { $ne: true },
+      }).select("-password"),
+    ]);
+    if (!valid) {
+      return res.status(401).json({ message: "Unauthorized - Invalid token" });
+    }
     if (!user) {
       return res.status(401).json({ message: "Unauthorized - User not found" });
     }

@@ -22,6 +22,7 @@ const Onboarding = lazy(() => import("./pages/OnboardingPage.jsx"));
 const Notifications = lazy(() => import("./pages/NotificationsPage.jsx"));
 const Chats = lazy(() => import("./pages/ChatDashboardPage.jsx"));
 const Call = lazy(() => import("./pages/CallPage.jsx"));
+const Landing = lazy(() => import("./pages/LandingPage.jsx"));
 
 export default function App() {
   const { authUser, isLoading, isError, error, refetch } = useAuthUser();
@@ -61,7 +62,9 @@ export default function App() {
               key={path}
               path={path}
               element={
-                !authUser || !authUser.isOnboarded ? (
+                !authUser && path === "/" ? (
+                  <Landing />
+                ) : !authUser || !authUser.isOnboarded ? (
                   <Navigate replace to={authUser ? home : "/login"} />
                 ) : Page === Call ? (
                   <Call />
@@ -79,6 +82,7 @@ export default function App() {
               }
             />
           ))}
+          <Route path="/welcome" element={<Landing authUser={authUser} />} />
           <Route
             path="/login"
             element={authUser ? <Navigate replace to={home} /> : <Login />}

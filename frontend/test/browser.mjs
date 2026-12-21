@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { simulateConversation } from "./stream-fixture.mjs";
 import { verifyAuth } from "./auth-flow.mjs";
+import { verifyNews } from "./news-flow.mjs";
+import { verifyLanding, verifyUpgradedPages } from "./landing-flow.mjs";
 import { verifyAssistant, verifyWallpaper } from "./assistant-flow.mjs";
 import { chromium, firefox, webkit } from "playwright-core";
 import { createServer } from "vite";
@@ -36,6 +38,15 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
   const url = "http://127.0.0.1:" + server.httpServer.address().port;
+  await t.test("landing page interactive demos, modules, filters and navigation", () =>
+    verifyLanding(browser, url, process.env.TEST_SCREENSHOT_DIR),
+  );
+  await t.test("upgraded dashboard, studio, community, saved and calls pages", () =>
+    verifyUpgradedPages(browser, url, process.env.TEST_SCREENSHOT_DIR),
+  );
+  await t.test("featured news, refresh and fallback cards", () =>
+    verifyNews(browser, url, process.env.TEST_SCREENSHOT_DIR),
+  );
   await t.test(
     "login, signup, profile edits in the drawer and sidebar, settings and logout",
     () => verifyAuth(browser, url, process.env.TEST_SCREENSHOT_DIR),
@@ -259,6 +270,71 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
       json: { channels: [{ id: "test-a-test-c", unread: 2 }] },
     }),
   );
+  await t.test(
+    "chat prepares in parallel, retries temporary failures and respects denied access",
+    async () => {
+      const tokenPath = "**/api/chat/token";
+      const roomPath = "**/api/chat/conversations/test-b";
+      const watchPath = "**/channels/messaging/test-a-test-b/query*";
+      const started = Promise.withResolvers();
+      let tokens = 0,
+        rooms = 0,
+        watches = 0;
+      const offline = (route) =>
+        route.fulfill({ status: 503, json: { message: "Temporary outage" } });
+      const tokenHandler = async (route) => {
+        await started.promise;
+        return ++tokens === 1 ? offline(route) : route.fallback();
+      };
+      const roomHandler = (route) => {
+        started.resolve();
+        if (++rooms === 1) return offline(route);
+        if (rooms === 3)
+          return route.fulfill({
+            status: 403,
+            json: {
+              message: "This conversation requires a mutual friendship.",
+            },
+          });
+        return route.fallback();
+      };
+      const watchHandler = (route) => {
+        assert.equal(
+          new URL(route.request().url()).searchParams.get("api_key"),
+          "fixture-public-key",
+        );
+        return ++watches === 1 ? offline(route) : route.fallback();
+      };
+      await page.route(tokenPath, tokenHandler);
+      await page.route(roomPath, roomHandler);
+      await page.route(watchPath, watchHandler);
+      try {
+        const room = page.getByRole("region", {
+          name: "Conversation",
+          exact: true,
+        });
+        const message = room.getByText("Local conversation history", {
+          exact: true,
+        });
+        await page.goto(url + "/chat/test-b");
+        await message.waitFor({ timeout: 12000 });
+        assert.deepEqual([tokens, rooms, watches], [2, 2, 2]);
+        await page.reload();
+        await room
+          .getByText("This conversation requires a mutual friendship.")
+          .waitFor({ timeout: 6000 });
+        assert.deepEqual([rooms, watches], [3, 2]);
+        await room.getByRole("button", { name: "Try again" }).click();
+        await message.waitFor({ timeout: 6000 });
+        assert.deepEqual([rooms, watches], [4, 3]);
+      } finally {
+        started.resolve();
+        await page.unroute(tokenPath, tokenHandler);
+        await page.unroute(roomPath, roomHandler);
+        await page.unroute(watchPath, watchHandler);
+      }
+    },
+  );
   const translations = [];
   await page.route("**/api/chat/translate", (route) => {
     translations.push(route.request().postDataJSON());
@@ -311,6 +387,40 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
   assert.equal(await list.getByText("Another friend").count(), 0);
   await list.getByText(stream.peer.name).click();
   await room.getByText("Local conversation history", { exact: true }).waitFor();
+  await t.test(
+    "background menu selects messages or closes without hiding chat",
+    async () => {
+      const surface = room.getByRole("group", { name: "Chat background" });
+      const menu = room.getByRole("menu", { name: "Chat actions" });
+      await surface
+        .getByText("Local conversation history", { exact: true })
+        .click();
+      assert.equal(await menu.count(), 0);
+      await surface.click({ position: { x: 340, y: 100 } });
+      await menu.waitFor();
+      assert.equal(await menu.getByRole("menuitem").count(), 2);
+      const bounds = await menu.boundingBox();
+      assert.ok(bounds.x + bounds.width <= 360);
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await surface.press("Enter");
+      await menu.getByRole("menuitem", { name: "Select messages" }).click();
+      const toolbar = room.getByRole("group", { name: "Selected messages" });
+      await toolbar.getByText("0 selected").waitFor();
+      assert.ok((await toolbar.boundingBox()).y > 700);
+      await room.getByRole("checkbox", { name: /Select Local/ }).click();
+      await toolbar.getByText("1 selected").waitFor();
+      await toolbar.getByRole("button", { name: "Cancel selection" }).click();
+      await surface.click({ button: "right", position: { x: 20, y: 150 } });
+      await menu.getByRole("menuitem", { name: "Close chat" }).click();
+      await page.waitForURL("**/chat");
+      assert.deepEqual(stream.history, []);
+      await list.getByText(stream.peer.name).click();
+      await surface
+        .getByText("Local conversation history", { exact: true })
+        .waitFor();
+    },
+  );
   await t.test("wallpaper presets, photo upload, persistence and reset", () =>
     verifyWallpaper(page, room),
   );
@@ -367,6 +477,22 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
   await composer.click();
   await composer.pressSequentially("teh message", { delay: 40 });
   await page.getByRole("button", { name: "Grammar and writing tools" }).click();
+  await composer.fill("This are a test. This are examples. I has teh book.");
+  await page.getByRole("button", { name: "Check with LanguageTool" }).click();
+  await page.getByRole("button", { name: /Review teh at/ }).click();
+  await page.getByRole("button", { name: "Ignore suggestion" }).click();
+  await page.getByRole("button", { name: "Fix all (2)" }).click();
+  assert.equal(
+    await composer.inputValue(),
+    "This is a test. This are examples. I have teh book.",
+  );
+  await page.getByRole("button", { name: "These are", exact: true }).click();
+  assert.equal(
+    await composer.inputValue(),
+    "This is a test. These are examples. I have teh book.",
+  );
+  assert.equal(stream.sent.length, 0);
+  await composer.fill("teh message");
   await page.getByRole("button", { name: "Check with LanguageTool" }).click();
   await page.getByRole("button", { name: "Use revised draft" }).click();
   assert.equal(await composer.inputValue(), "the message");
@@ -375,6 +501,96 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
   await page.getByText("the message", { exact: true }).first().waitFor();
   assert.equal(stream.sent[0]?.text, "the message");
   await list.getByText("You: the message").waitFor();
+  const contact = room.getByRole("button", { name: /Contact info for/ });
+  const dialog = page.getByRole("dialog");
+  const button = (name) => dialog.getByRole("button", { name, exact: true });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await contact.click();
+  await button("View profile photo full screen").click();
+  await dialog.getByRole("img", { name: stream.peer.name }).waitFor();
+  await page.keyboard.press("Escape");
+  await button("Select messages").click();
+  await room.getByRole("checkbox", { name: "Select the message" }).click();
+  await room
+    .getByRole("checkbox", { name: /Select Local conversation/ })
+    .click();
+  await room.getByRole("button", { name: "Delete", exact: true }).click();
+  assert.equal(await button("Delete for everyone").count(), 0);
+  await button("Cancel").click();
+  await room.getByRole("button", { name: "Cancel selection" }).click();
+  assert.deepEqual(stream.deletions, []);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await room.getByText("the message", { exact: true }).hover();
+  await room
+    .getByRole("button", { name: /open message actions menu/i })
+    .last()
+    .click();
+  await page.getByRole("menuitem", { name: "Delete message" }).click();
+  await button("Delete for everyone").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(stream.deletions, [{ id: stream.sent[0].id, forMe: false }]);
+
+  await composer.fill("Another message");
+  await composer.press("Enter");
+  await room.getByText("Another message", { exact: true }).waitFor();
+  await room.getByText("Local conversation history", { exact: true }).hover();
+  await room
+    .getByRole("button", { name: /open message actions menu/i })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: "Select messages" }).click();
+  await room.getByRole("checkbox", { name: "Select Another message" }).click();
+  await room.getByRole("button", { name: "Delete", exact: true }).click();
+  stream.failDeleteOnce.add(stream.sent[1].id);
+  await button("Delete for me").click();
+  await dialog.getByText(/1 of 2 deleted/).waitFor();
+  await button("Delete for me").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(stream.deletions.slice(1), [
+    { id: stream.received.id, forMe: true },
+    { id: stream.sent[1].id, forMe: true },
+    { id: stream.sent[1].id, forMe: true },
+  ]);
+  await room
+    .getByText("Local conversation history", { exact: true })
+    .waitFor({ state: "hidden" });
+  await contact.click();
+  await button("Clear chat").click();
+  await button("Clear chat").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(
+    stream.history.map((row) => row.action),
+    ["hide", "show"],
+  );
+  assert.equal(stream.history[0].clear_history, true);
+
+  const emptyChat = room.locator(".str-chat__empty-channel");
+  await emptyChat.waitFor();
+  assert.equal(
+    await emptyChat.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgba(0, 0, 0, 0)",
+  );
+  const wallpaper = () =>
+    room.evaluate((el) => getComputedStyle(el).background);
+  const beforeMessage = await wallpaper();
+  await composer.fill("First message after clearing");
+  await composer.press("Enter");
+  await room
+    .getByText("First message after clearing", { exact: true })
+    .waitFor();
+  await emptyChat.waitFor({ state: "hidden" });
+  assert.equal(await wallpaper(), beforeMessage);
+
+  await contact.click();
+  await button("Delete chat").click();
+  await button("Delete chat").click();
+  await page.waitForURL("**/chat");
+  assert.equal(stream.history.at(-1).action, "hide");
+  assert.equal(await list.getByText(stream.peer.name).count(), 0);
+  await list.getByRole("button", { name: "New chat" }).click();
+  await list.getByText(stream.peer.name).click();
+  await contact.waitFor();
   let roomRequests = 0;
   await page.route("**/api/chat/conversations/test-b", (route) => {
     roomRequests++;
@@ -390,7 +606,7 @@ test("responsive navigation, keyboard, chat/call failure routes and consented dr
   await retryCall.click();
   await retryCall.waitFor();
   assert.ok(roomRequests > firstAttempts);
-  assert.equal(stream.sent.length, 2);
-  assert.ok(stream.sent[1].text.includes(url + "/call/test-a-test-b"));
+  assert.equal(stream.sent.length, 4);
+  assert.ok(stream.sent.at(-1).text.includes(url + "/call/test-a-test-b"));
   assert.deepEqual(errors, []);
 });

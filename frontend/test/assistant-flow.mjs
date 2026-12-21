@@ -129,17 +129,48 @@ export async function verifyWallpaper(page, room) {
   assert.equal(await background(), ocean);
   await open.click();
   assert.equal(await dialog.getByLabel("Show doodles").isChecked(), false);
-  const photo = await page.screenshot({ type: "png" });
+  const photo = await page.screenshot({
+    type: "png",
+    clip: { x: 0, y: 0, width: 320, height: 160 },
+  });
   await dialog
     .getByLabel("Wallpaper image")
     .setInputFiles({ name: "image.png", mimeType: "image/png", buffer: photo });
-  await dialog
-    .locator(".wallpaper-preview[style*='data:image/jpeg']")
-    .waitFor();
+  const preview = dialog.locator(".wallpaper-photo");
+  const surface = room.locator(".chat-surface");
+  await preview.waitFor();
+  await preview.locator("img").evaluate((img) => img.decode());
+  const position = (locator) =>
+    locator.evaluate((el) => getComputedStyle(el).backgroundPosition);
+  const initial = await position(preview);
+  const { x, y, width, height } = await preview.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 4, y + height / 2);
+  await page.mouse.up();
+  const adjusted = await position(preview);
+  assert.notEqual(adjusted, initial);
   await apply.click();
   await dialog.waitFor({ state: "hidden" });
-  assert.ok((await background()).includes("data:image/jpeg"));
+  assert.equal(await position(surface), adjusted);
+  assert.ok(
+    await surface.evaluate((el) =>
+      getComputedStyle(el).backgroundImage.includes("data:image/jpeg"),
+    ),
+  );
   await open.click();
+  await dialog.getByRole("button", { name: "Fit", exact: true }).click();
+  await apply.click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.reload();
+  await open.waitFor();
+  assert.match(
+    await surface.evaluate((el) => getComputedStyle(el).backgroundSize),
+    /contain/,
+  );
+  await open.click();
+  await dialog.getByRole("button", { name: "Fill", exact: true }).click();
+  assert.equal(await position(preview), adjusted);
   await dialog.getByRole("button", { name: "Reset" }).click();
   await apply.click();
   await dialog.waitFor({ state: "hidden" });

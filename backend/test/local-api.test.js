@@ -42,6 +42,7 @@ test(
       await rm(dir, { recursive: true, force: true, maxRetries: 3 });
     });
     const seen = [];
+    const newsArticles = [];
     let unavailable = false;
     let modelAnswer = "A reviewed draft.";
     const prompts = [];
@@ -113,7 +114,10 @@ test(
         "/v1/chat/completions": {
           choices: [{ message: { role: "assistant", content: modelAnswer } }],
         },
-        "/top-headlines": { totalArticles: 0, articles: [] },
+        "/top-headlines": {
+          totalArticles: newsArticles.length,
+          articles: newsArticles,
+        },
       }[path];
       res.statusCode = data ? 200 : 404;
       res.end(JSON.stringify(data || {}));
@@ -134,12 +138,15 @@ test(
       TRANSLATION_PROVIDER: "libretranslate",
       LIBRETRANSLATE_URL: provider,
       NEWS_AI_ENABLED: "false",
+      NEWS_IMAGES_ENABLED: "true",
       TRANSLATION_FALLBACK_URL: "",
       AI_BASE_URL: provider + "/v1",
       AI_API_KEY: "local-test",
       AI_MODEL: "local-fixture",
       GNEWS_BASE_URL: provider,
       GNEWS_API_KEY: "local-test",
+      NEWSDATA_API_KEY: "",
+      NEWSAPI_KEY: "",
       STREAM_API_KEY: "",
       STREAM_API_SECRET: "",
     });
@@ -548,6 +555,20 @@ test(
         assert.equal((await call("/news", { token })).data.articles.length, 0);
         await call("/news", { token });
         assert.equal(seen.filter((p) => p === "/top-headlines").length, 1);
+        newsArticles.push({
+          title: "New headline",
+          url: "https://example.org/story",
+          source: { name: "Publisher" },
+          image: "https://example.org/photo.jpg",
+          publishedAt: new Date().toISOString(),
+        });
+        const fresh = await call("/news?fresh=1", { token });
+        assert.equal(fresh.data.articles[0].image, newsArticles[0].image);
+        assert.equal(fresh.data.totalPages, 1);
+        assert.equal(fresh.data.hasMore, false);
+        await call("/news?fresh=invalid", { token, status: 400 });
+        assert.deepEqual((await call("/news", { token })).data, fresh.data);
+        assert.equal(seen.filter((p) => p === "/top-headlines").length, 2);
       },
     );
     await t.test(
@@ -633,6 +654,46 @@ test(
                 body.users?.[carol.user._id]?.name === "Carol L",
             ),
           );
+          const credentials = (await call("/chat/token", { token })).data;
+          assert.deepEqual(Object.keys(credentials).sort(), [
+            "apiKey",
+            "token",
+          ]);
+          assert.equal(credentials.apiKey, "local-key");
+          assert.equal(
+            jwt.verify(credentials.token, process.env.STREAM_API_SECRET, {
+              algorithms: ["HS256"],
+            }).user_id,
+            alice.user._id,
+          );
+          const openChat = () =>
+            call("/chat/conversations/" + bob.user._id, {
+              method: "POST",
+              token,
+              body: { kind: "chat" },
+            });
+          hostedUnavailable = true;
+          await call("/chat/conversations/" + bob.user._id, {
+            method: "POST",
+            token,
+            body: { kind: "chat" },
+            status: 503,
+          });
+          hostedUnavailable = false;
+          const beforeChat = hostedRequests.length;
+          await Promise.all([openChat(), openChat()]);
+          assert.equal(hostedRequests.length - beforeChat, 2);
+          assert.equal(hostedRequests[beforeChat].path, "/users");
+          assert.match(
+            hostedRequests[beforeChat + 1].path,
+            /channels\/messaging/,
+          );
+          await call("/chat/conversations/" + alice.user._id, {
+            method: "POST",
+            token: bob.token,
+            body: { kind: "chat" },
+          });
+          assert.equal(hostedRequests.length - beforeChat, 2);
           for (const kind of ["chat", "call"]) {
             const room = await call("/chat/conversations/" + bob.user._id, {
               method: "POST",

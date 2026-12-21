@@ -32,7 +32,7 @@ export default function WritingTools({ unreadAtOpen, open }) {
   const { textComposer } = useMessageComposerController();
   const { text = "" } = useStateStore(textComposer.state, select);
   const { channel } = useChannelStateContext();
-  const [action, setAction] = useState("clarity");
+  const [action, setAction] = useState("grammar");
   const [context, setContext] = useState("");
   const { state } = useLocation();
   const [usedShare, setUsedShare] = useState(null);
@@ -47,7 +47,8 @@ export default function WritingTools({ unreadAtOpen, open }) {
   const source = usesConversation ? context : text;
   function reviewContext(unreadOnly) {
     const rows = channel.state.messages.filter((m) => {
-      if (m.deleted_at || !m.text) return false;
+      if (m.deleted_at || m.deleted_for_me || m.type === "deleted" || !m.text)
+        return false;
       if (!unreadOnly) return true;
       const created = new Date(m.created_at).getTime();
       return (
@@ -155,6 +156,11 @@ export default function WritingTools({ unreadAtOpen, open }) {
               key={action}
               action={action}
               text={source}
+              consentLabel={
+                action === "grammar"
+                  ? "Send this draft to the AI provider for a contextual grammar review"
+                  : undefined
+              }
               onUse={action === "summary" ? undefined : applyDraft}
             />
           )}

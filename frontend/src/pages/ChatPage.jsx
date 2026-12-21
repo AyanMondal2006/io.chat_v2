@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import useAuthUser from "../hooks/useAuthUser.js";
 
-import ProfileAvatar from "../components/ProfileAvatar.jsx";
+import ConversationActions, {
+  ContactButton,
+} from "../components/ConversationActions.jsx";
 import { useThemeStore } from "../store/useThemeStore.js";
-import { api } from "../lib/workspace.js";
+import { retryChatRequest } from "../hooks/useChatSession.js";
 import WritingTools from "../components/WritingTools.jsx";
 import TranslatableMessage, {
   ChatMessageActions,
@@ -38,6 +40,7 @@ import {
 import toast from "react-hot-toast";
 
 import ChatLoader from "../components/ChatLoader.jsx";
+import ChatSurface from "../components/ChatSurface.jsx";
 import CallButton from "../components/CallButton.jsx";
 
 // Individual clickable search result
@@ -178,18 +181,33 @@ const chatComponents = {
   ),
 };
 
-export default function ChatPage({ targetUserId, session, wallpaperControl }) {
+function ConversationChannel({ channel, children, ...actions }) {
+  return (
+    <Channel channel={channel}>
+      <ConversationActions {...actions}>{children}</ConversationActions>
+    </Channel>
+  );
+}
+
+export default function ChatPage({
+  targetUserId,
+  room,
+  photo,
+  session,
+  wallpaperControl,
+  onHistoryChange,
+  onDeleted,
+}) {
   const navigate = useNavigate();
   const searchVersion = useRef(0);
 
   const { client: chatClient } = session;
   const theme = useThemeStore((state) => state.theme);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [peerOnline, setPeerOnline] = useState(null);
   const [unreadAtOpen, setUnreadAtOpen] = useState(null);
-  const [channel, setChannel] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [attempt, setAttempt] = useState(0);
+  const [watched, setWatched] = useState(null);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -201,21 +219,19 @@ export default function ChatPage({ targetUserId, session, wallpaperControl }) {
   const { authUser } = useAuthUser();
 
   const userId = authUser._id;
+  const roomId = room.isSuccess && !room.isFetching ? room.data : null;
+  const current =
+    watched?.client === chatClient && watched?.id === roomId ? watched : null;
+  const channel = current?.channel;
   useEffect(() => {
-    if (!chatClient) return;
+    if (!chatClient || !roomId) return;
     let cancelled = false;
     let presence;
-    async function openChannel() {
+    let timer;
+    async function openChannel(failures = 0) {
+      if (cancelled) return;
       try {
-        const { id } = await api(
-          "post",
-          "/chat/conversations/" + targetUserId,
-          {
-            kind: "chat",
-          },
-        );
-        if (cancelled) return;
-        const currChannel = chatClient.channel("messaging", id);
+        const currChannel = chatClient.channel("messaging", roomId);
         await currChannel.watch({ presence: true });
         if (cancelled) return;
         const initialRead = currChannel.state.read[userId];
@@ -235,19 +251,30 @@ export default function ChatPage({ targetUserId, session, wallpaperControl }) {
           if (!cancelled && event.user?.id === targetUserId)
             setPeerOnline(event.user.online ?? null);
         });
-        setChannel(currChannel);
-      } catch {
-        if (!cancelled) setChannel(null);
-      } finally {
-        if (!cancelled) setLoading(false);
+        setWatched({ client: chatClient, id: roomId, channel: currChannel });
+      } catch (error) {
+        if (cancelled) return;
+        if (retryChatRequest(failures, error)) {
+          timer = setTimeout(() => openChannel(failures + 1), 400);
+          return;
+        }
+        setWatched({
+          client: chatClient,
+          id: roomId,
+          error:
+            error.status === 403
+              ? "The messaging service denied access to this conversation."
+              : "Couldn’t load messages. Check your connection and try again.",
+        });
       }
     }
-    openChannel();
+    queueMicrotask(() => openChannel());
     return () => {
       cancelled = true;
+      clearTimeout(timer);
       presence?.unsubscribe();
     };
-  }, [chatClient, userId, targetUserId, attempt]);
+  }, [chatClient, userId, targetUserId, roomId]);
 
   const [sendingCallLink, setSendingCallLink] = useState(false);
 
@@ -296,7 +323,16 @@ export default function ChatPage({ targetUserId, session, wallpaperControl }) {
       });
 
       if (version !== searchVersion.current) return;
-      setSearchResults(response.results || []);
+      setSearchResults(
+        (response.results || []).filter((row) => {
+          const message = row.message || row;
+          return (
+            !message.deleted_for_me &&
+            !message.deleted_at &&
+            message.type !== "deleted"
+          );
+        }),
+      );
       setHasSearched(true);
     } catch (error) {
       if (version !== searchVersion.current) return;
@@ -320,18 +356,23 @@ export default function ChatPage({ targetUserId, session, wallpaperControl }) {
     setSearchOpen(false);
   };
 
-  if (session.failed || (!loading && !channel))
+  if (session.failed || room.isError || current?.error)
     return (
       <ChatConnectionError
-        message="Couldn’t open this conversation."
+        message={
+          session.message ||
+          room.error?.response?.data?.message ||
+          current?.error ||
+          "Couldn’t prepare this conversation. Please try again."
+        }
         onRetry={() => {
-          setLoading(true);
-          if (session.failed) session.retry();
-          else setAttempt((n) => n + 1);
+          setWatched(null);
+          if (session.failed || current?.error) session.retry();
+          void room.refetch();
         }}
       />
     );
-  if (loading || !chatClient) return <ChatLoader />;
+  if (!channel) return <ChatLoader />;
 
   const otherMember = channel.state.members[targetUserId]?.user;
   const otherUserName = otherMember?.name || "Chat Partner";
@@ -356,7 +397,23 @@ export default function ChatPage({ targetUserId, session, wallpaperControl }) {
       theme={dark ? "str-chat__theme-dark" : "str-chat__theme-light"}
     >
       <WithComponents overrides={chatComponents}>
-        <Channel channel={channel}>
+        <ConversationChannel
+          channel={channel}
+          key={historyVersion}
+          name={otherUserName}
+          image={otherMember?.image}
+          userId={userId}
+          onStart={clearSearch}
+          onDeleted={onDeleted}
+          onClear={(id, hidden) => {
+            onHistoryChange(id, hidden);
+            if (hidden) navigate("/chat", { replace: true });
+            else {
+              setUnreadAtOpen(null);
+              setHistoryVersion((version) => version + 1);
+            }
+          }}
+        >
           <Window>
             <div className="chat-header">
               <Link
@@ -366,11 +423,7 @@ export default function ChatPage({ targetUserId, session, wallpaperControl }) {
               >
                 <ArrowLeft size={20} />
               </Link>
-              <ProfileAvatar
-                src={otherMember?.image}
-                name={otherUserName}
-                className="size-10"
-              />
+              <ContactButton image={otherMember?.image} name={otherUserName} />
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-base font-semibold">
                   {otherUserName}
@@ -547,11 +600,16 @@ export default function ChatPage({ targetUserId, session, wallpaperControl }) {
               )}
             </div>
 
-            <VirtualizedMessageList
-              disableDateSeparator={false}
-              returnAllReadData
-              additionalVirtuosoProps={{ alignToBottom: true }}
-            />
+            <ChatSurface photo={photo}>
+              <VirtualizedMessageList
+                disableDateSeparator={false}
+                reviewProcessedMessage={({ changes, messages, index }) =>
+                  messages[index].deleted_for_me ? [] : changes
+                }
+                returnAllReadData
+                additionalVirtuosoProps={{ alignToBottom: true }}
+              />
+            </ChatSurface>
             <div className="chat-assist" id="chat-assist">
               {toolsOpen && <GrammarCorrectionComposer />}
               <WritingTools open={toolsOpen} unreadAtOpen={unreadAtOpen} />
@@ -578,7 +636,7 @@ export default function ChatPage({ targetUserId, session, wallpaperControl }) {
             </div>
           </Window>
           <Thread />
-        </Channel>
+        </ConversationChannel>
       </WithComponents>
     </Chat>
   );
