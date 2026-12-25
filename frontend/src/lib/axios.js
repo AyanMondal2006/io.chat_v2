@@ -1,13 +1,9 @@
 import axios from "axios";
 
-// If VITE_API_URL is provided (e.g. on Vercel pointing to Render: https://your-backend.onrender.com/api), use it.
-// In local development, default to http://localhost:5001/api.
-// In production without VITE_API_URL, fallback to relative /api.
-const rawBaseUrl =
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.MODE === "development"
-    ? "http://localhost:5001/api"
-    : "/api");
+// Vercel forwards /api to Render so session cookies stay on the frontend origin.
+const rawBaseUrl = import.meta.env.PROD && window.location.hostname === "io-chat-v2.vercel.app"
+  ? "/api"
+  : import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5001/api" : "/api");
 
 let cleanBaseUrl = rawBaseUrl.replace(/\/+$/, "");
 
@@ -18,7 +14,7 @@ if (!cleanBaseUrl.endsWith("/api")) {
 
 export const axiosInstance = axios.create({
   baseURL: cleanBaseUrl,
-  withCredentials: true, // send cookies across origins
+  withCredentials: true,
 });
 
 // Interceptor to attach Authorization Bearer token as a fallback
