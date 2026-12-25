@@ -18,18 +18,23 @@ export const app = express();
 app.disable("x-powered-by");
 if (process.env.TRUST_PROXY_HOPS)
   app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS));
-const origins = new Set(
-  [
-    process.env.CLIENT_URL,
-    process.env.FRONTEND_URL,
-    ...(process.env.TRUSTED_ORIGINS || "").split(","),
-  ]
-    .filter(Boolean)
-    .map((value) => new URL(value.trim()).origin),
-);
+// Only the canonical frontend can make credentialed browser requests to this deployment.
+const hostedApi = process.env.RENDER_EXTERNAL_HOSTNAME === "io-chat-v2.onrender.com";
+const origins = hostedApi
+  ? new Set(["https://io-chat-v2.vercel.app"])
+  : new Set(
+      [
+        process.env.CLIENT_URL,
+        process.env.FRONTEND_URL,
+        ...(process.env.TRUSTED_ORIGINS || "").split(","),
+      ]
+        .filter(Boolean)
+        .map((value) => new URL(value.trim()).origin),
+    );
 app.use((req, res, next) => {
   const origin = req.get("origin");
   const devOrigin =
+    !hostedApi &&
     process.env.NODE_ENV !== "production" &&
     /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
   if (origin && !devOrigin && !origins.has(origin))
